@@ -1,13 +1,14 @@
-# Habit & Study Tracker (Android) - v7.4
+# Habit & Study Tracker (Android) - v7.5
 
-A modern, offline-first Android application built with **Kotlin** and **Jetpack Compose (Material Design 3)** for daily habit tracking, NEET preparation schedules, interactive time tracking, syllabus completion, home screen widgets, progressive AI study coaching, robust voice assistant intent parsing, and productivity analytics.
+A modern, offline-first Android application built with **Kotlin** and **Jetpack Compose (Material Design 3)** for daily habit tracking, NEET preparation schedules, interactive time tracking, syllabus completion, home screen widgets, progressive AI study coaching, robust voice assistant intent parsing, organized study notes with Recycle Bin, and productivity analytics.
 
 ---
 
-## 📱 Pre-Built APKs (v7.4 & Version History)
+## 📱 Pre-Built APKs (v7.5 & Version History)
 
 The compiled Android application packages are available directly in the repository, preserving all historical releases:
-- **v7.4 Latest Release (Enhanced Natural Language Intent Parsing, Task Deletion & Detailed Voice Progress)**: [`apk/habit-tracker-v7.4.apk`](apk/habit-tracker-v7.4.apk)
+- **v7.5 Latest Release (Notes Recycle Bin, Long-Press Actions, Auto-Save, PDF Zoom & Improved Timer Notification)**: [`apk/habit-tracker-v7.5.apk`](apk/habit-tracker-v7.5.apk)
+- **v7.4 Release**: [`apk/habit-tracker-v7.4.apk`](apk/habit-tracker-v7.4.apk)
 - **v7.3 Release**: [`apk/habit-tracker-v7.3.apk`](apk/habit-tracker-v7.3.apk)
 - **v7.2 Release**: [`apk/habit-tracker-v7.2.apk`](apk/habit-tracker-v7.2.apk)
 - **v7.1 Release**: [`apk/habit-tracker-v7.1.apk`](apk/habit-tracker-v7.1.apk)
@@ -24,10 +25,27 @@ The compiled Android application packages are available directly in the reposito
 - **v3 Release**: [`apk/habit-tracker-v3.apk`](apk/habit-tracker-v3.apk)
 - **v2 Release**: [`apk/habit-tracker-v2.apk`](apk/habit-tracker-v2.apk)
 - **Universal Standard Link**: [`apk/habit-tracker.apk`](apk/habit-tracker.apk)
-- **Release APK Output**: `app/build/outputs/apk/release/app-release.apk`
-- **Compatibility**: Android 8.0+ (API level 24+)
+- **Debug/Signed APK Output**: `app/build/outputs/apk/debug/app-debug.apk`
+- **Compatibility**: Android 7.0+ (API level 24+)
 - **Architecture**: Universal APK
-- **Version**: `7.4` (Version Code 18)
+- **Version**: `7.5` (Version Code 19)
+
+---
+
+## 🚀 Release v7.5 - Notes Long-Press Management, Recycle Bin, PDF Zoom, Auto-Save & Upgraded Timer Notification
+
+### 1. Notes & Study Material Long-Press Actions + Recycle Bin
+- **Tap & Hold Management**: Long-press any Subject folder, Chapter subfolder, or Note to **Rename**, **Move** to another folder/subject, or **Delete** into the Recycle Bin.
+- **Unified Recycle Bin**: Dedicated **Recycle Bin** folder displays deleted notes, deleted habits/tasks, and deleted subfolders along with the exact date deleted, supporting multi-select checkboxes to **Recover** or **Permanently Delete**.
+
+### 2. Continuous Auto-Save, Smart List Continuation & PDF Zoom
+- **Seamless Auto-Save**: Notes save continuously in the background while typing without leaving the editor or creating duplicates, with live status feedback.
+- **Smart Bullet & Serial Numbering**: Automatically continues bullet (`•`, `-`, `*`) and numbered (`1.`, `1)`) lists across paragraph breaks, and exits the list cleanly on an empty item.
+- **Pinch-to-Zoom PDF Reader**: Built-in PDF viewer supports multi-finger pinch zoom, panning while zoomed, and quick `− / 1.0x / +` zoom controls without blocking single-finger page scrolling.
+
+### 3. Upgraded Live Timer Notification
+- **Cleaner Layout & Larger Controls**: Removed the `"Live tracking session active • Tap to open"` subtitle text to provide an oversized Pause/Resume action button.
+- **Persistent Paused State & Live Status Bar Timer**: Displays live ticking chronometer time in the notification header and status bar while running, and keeps the paused notification visible until dismissed or resumed.
 
 ---
 
@@ -255,7 +273,15 @@ The compiled Android application packages are available directly in the reposito
 
 ```
 ├── apk/
-│   ├── habit-tracker-v6.2.apk    # Latest v6.2 APK release
+│   ├── habit-tracker-v7.5.apk    # Latest v7.5 APK release
+│   ├── habit-tracker-v7.4.apk    # Historical v7.4 APK
+│   ├── habit-tracker-v7.3.apk    # Historical v7.3 APK
+│   ├── habit-tracker-v7.2.apk    # Historical v7.2 APK
+│   ├── habit-tracker-v7.1.apk    # Historical v7.1 APK
+│   ├── habit-tracker-v7.0.apk    # Historical v7.0 APK
+│   ├── habit-tracker-v6.5.2.apk  # Historical v6.5.2 APK
+│   ├── habit-tracker-v6.5.apk    # Historical v6.5 APK
+│   ├── habit-tracker-v6.2.apk    # Historical v6.2 APK
 │   ├── habit-tracker-v6.1.apk    # Historical v6.1 APK
 │   ├── habit-tracker-v6.apk      # Historical v6.0 APK
 │   ├── habit-tracker-v5.4.apk    # Historical v5.4 APK

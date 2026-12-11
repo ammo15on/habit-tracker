@@ -32,7 +32,7 @@ import com.example.data.model.TaskPreset
     AiChatEntity::class,
     NoteEntity::class
   ],
-  version = 15,
+  version = 16,
   exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -44,7 +44,7 @@ abstract class AppDatabase : RoomDatabase() {
 
     private fun migrateAll(db: SupportSQLiteDatabase) {
       // 1. Ensure all tables are created if missing with their exact schemas
-      db.execSQL("CREATE TABLE IF NOT EXISTS `habit_tasks` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `targetDate` TEXT, `repeatDaysMask` INTEGER NOT NULL, `targetTimeMinutes` INTEGER NOT NULL, `isDefault` INTEGER NOT NULL, `isStarred` INTEGER NOT NULL, `targetDates` TEXT, `startDate` TEXT, `endDate` TEXT, `noteText` TEXT NOT NULL, `noteImageUri` TEXT, `reminderTime` TEXT, `isArchived` INTEGER NOT NULL, `eventId` INTEGER)")
+      db.execSQL("CREATE TABLE IF NOT EXISTS `habit_tasks` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `targetDate` TEXT, `repeatDaysMask` INTEGER NOT NULL, `targetTimeMinutes` INTEGER NOT NULL, `isDefault` INTEGER NOT NULL, `isStarred` INTEGER NOT NULL, `targetDates` TEXT, `startDate` TEXT, `endDate` TEXT, `noteText` TEXT NOT NULL, `noteImageUri` TEXT, `reminderTime` TEXT, `isArchived` INTEGER NOT NULL, `eventId` INTEGER, `isDeleted` INTEGER NOT NULL DEFAULT 0, `deletedAt` INTEGER NOT NULL DEFAULT 0)")
       db.execSQL("CREATE TABLE IF NOT EXISTS `habit_task_logs` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `taskId` INTEGER NOT NULL, `date` TEXT NOT NULL, `timeSpentSeconds` INTEGER NOT NULL, `isCompleted` INTEGER NOT NULL, FOREIGN KEY(`taskId`) REFERENCES `habit_tasks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
       db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_habit_task_logs_taskId_date` ON `habit_task_logs` (`taskId`, `date`)")
       db.execSQL("CREATE INDEX IF NOT EXISTS `index_habit_task_logs_date` ON `habit_task_logs` (`date`)")
@@ -56,7 +56,7 @@ abstract class AppDatabase : RoomDatabase() {
       db.execSQL("CREATE TABLE IF NOT EXISTS `neet_tally_counters` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `count` INTEGER NOT NULL, `target` INTEGER NOT NULL, `unit` TEXT NOT NULL)")
       db.execSQL("CREATE TABLE IF NOT EXISTS `task_presets` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `targetTimeMinutes` INTEGER NOT NULL, `noteText` TEXT NOT NULL, `noteImageUri` TEXT)")
       db.execSQL("CREATE TABLE IF NOT EXISTS `ai_chat_history` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `role` TEXT NOT NULL, `text` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, `isError` INTEGER NOT NULL, `isCloud` INTEGER NOT NULL, `isPinned` INTEGER NOT NULL DEFAULT 0)")
-      db.execSQL("CREATE TABLE IF NOT EXISTS `notes` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `content` TEXT NOT NULL, `subject` TEXT NOT NULL, `chapterName` TEXT NOT NULL, `chapterId` INTEGER, `attachmentsJson` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL)")
+      db.execSQL("CREATE TABLE IF NOT EXISTS `notes` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `content` TEXT NOT NULL, `subject` TEXT NOT NULL, `chapterName` TEXT NOT NULL, `chapterId` INTEGER, `attachmentsJson` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `isDeleted` INTEGER NOT NULL DEFAULT 0, `deletedAt` INTEGER NOT NULL DEFAULT 0)")
 
       // 2. Perform dynamic, safe column additions for older versions of existing tables
       try { db.execSQL("ALTER TABLE `habit_tasks` ADD COLUMN `targetDates` TEXT") } catch (_: Exception) {}
@@ -67,6 +67,8 @@ abstract class AppDatabase : RoomDatabase() {
       try { db.execSQL("ALTER TABLE `habit_tasks` ADD COLUMN `reminderTime` TEXT") } catch (_: Exception) {}
       try { db.execSQL("ALTER TABLE `habit_tasks` ADD COLUMN `isArchived` INTEGER NOT NULL DEFAULT 0") } catch (_: Exception) {}
       try { db.execSQL("ALTER TABLE `habit_tasks` ADD COLUMN `eventId` INTEGER") } catch (_: Exception) {}
+      try { db.execSQL("ALTER TABLE `habit_tasks` ADD COLUMN `isDeleted` INTEGER NOT NULL DEFAULT 0") } catch (_: Exception) {}
+      try { db.execSQL("ALTER TABLE `habit_tasks` ADD COLUMN `deletedAt` INTEGER NOT NULL DEFAULT 0") } catch (_: Exception) {}
 
       try { db.execSQL("ALTER TABLE `habit_task_logs` ADD COLUMN `timeSpentSeconds` INTEGER NOT NULL DEFAULT 0") } catch (_: Exception) {}
       try { db.execSQL("ALTER TABLE `habit_task_logs` ADD COLUMN `isCompleted` INTEGER NOT NULL DEFAULT 0") } catch (_: Exception) {}
@@ -83,10 +85,13 @@ abstract class AppDatabase : RoomDatabase() {
       try { db.execSQL("UPDATE `neet_chapters` SET `ncertReadCount` = 1 WHERE `isRevisionDone` = 1 AND `ncertReadCount` = 0") } catch (_: Exception) {}
 
       try { db.execSQL("ALTER TABLE `ai_chat_history` ADD COLUMN `isPinned` INTEGER NOT NULL DEFAULT 0") } catch (_: Exception) {}
+
+      try { db.execSQL("ALTER TABLE `notes` ADD COLUMN `isDeleted` INTEGER NOT NULL DEFAULT 0") } catch (_: Exception) {}
+      try { db.execSQL("ALTER TABLE `notes` ADD COLUMN `deletedAt` INTEGER NOT NULL DEFAULT 0") } catch (_: Exception) {}
     }
 
-    private val MIGRATIONS: Array<Migration> = (1..14).map { startVersion ->
-      object : Migration(startVersion, 15) {
+    private val MIGRATIONS: Array<Migration> = (1..15).map { startVersion ->
+      object : Migration(startVersion, 16) {
         override fun migrate(db: SupportSQLiteDatabase) = migrateAll(db)
       }
     }.toTypedArray()

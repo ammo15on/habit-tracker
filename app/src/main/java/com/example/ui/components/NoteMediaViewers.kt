@@ -6,6 +6,10 @@ import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -172,6 +176,9 @@ fun PdfViewerDialog(
   var renderedPages by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
   var isLoading by remember { mutableStateOf(true) }
   var errorText by remember { mutableStateOf<String?>(null) }
+  var scale by remember { mutableFloatStateOf(1f) }
+  var offsetX by remember { mutableFloatStateOf(0f) }
+  var offsetY by remember { mutableFloatStateOf(0f) }
 
   LaunchedEffect(filePath) {
     isLoading = true
@@ -272,68 +279,152 @@ fun PdfViewerDialog(
         modifier = Modifier
           .fillMaxSize()
           .padding(padding)
-          .background(Color(0xFF0F172A)),
-        contentAlignment = Alignment.Center
-      ) {
-        when {
-          isLoading -> {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-              CircularProgressIndicator()
-              Spacer(modifier = Modifier.height(10.dp))
-              Text("Rendering PDF...", color = Color.White, fontSize = 13.sp)
-            }
-          }
-          errorText != null -> {
-            Column(
-              horizontalAlignment = Alignment.CenterHorizontally,
-              modifier = Modifier.padding(24.dp)
-            ) {
-              Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = Color(0xFFEF4444), modifier = Modifier.size(48.dp))
-              Spacer(modifier = Modifier.height(12.dp))
-              Text(errorText ?: "Error opening PDF", color = Color.White, fontWeight = FontWeight.Medium)
-            }
-          }
-          renderedPages.isEmpty() -> {
-            Text("PDF has no pages.", color = Color.White)
-          }
-          else -> {
-            LazyColumn(
-              modifier = Modifier.fillMaxSize(),
-              contentPadding = PaddingValues(12.dp),
-              verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-              itemsIndexed(renderedPages) { idx, bitmap ->
-                Surface(
-                  shape = RoundedCornerShape(10.dp),
-                  color = Color.White,
-                  shadowElevation = 4.dp,
-                  modifier = Modifier.fillMaxWidth()
-                ) {
-                  Column {
-                    Image(
-                      bitmap = bitmap.asImageBitmap(),
-                      contentDescription = "Page ${idx + 1}",
-                      modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)),
-                      contentScale = ContentScale.FillWidth
-                    )
-                    Row(
-                      modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color(0xFFF1F5F9))
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                      horizontalArrangement = Arrangement.End
-                    ) {
-                      Text(
-                        text = "Page ${idx + 1} / ${renderedPages.size}",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF475569)
-                      )
+          .background(Color(0xFF0F172A))
+          .pointerInput(Unit) {
+            awaitEachGesture {
+              awaitFirstDown(requireUnconsumed = false)
+              do {
+                val event = awaitPointerEvent()
+                val pressedCount = event.changes.count { it.pressed }
+                if (pressedCount >= 2 || scale > 1.02f) {
+                  val zoom = event.calculateZoom()
+                  val pan = event.calculatePan()
+                  if (zoom != 1f || pressedCount >= 2 || scale > 1.02f) {
+                    val newScale = (scale * zoom).coerceIn(1f, 5f)
+                    scale = newScale
+                    if (newScale > 1.02f) {
+                      offsetX += pan.x
+                      offsetY += pan.y
+                    } else {
+                      offsetX = 0f
+                      offsetY = 0f
+                    }
+                    if (pressedCount >= 2 || zoom != 1f || newScale > 1.02f) {
+                      event.changes.forEach { it.consume() }
                     }
                   }
                 }
+              } while (event.changes.any { it.pressed })
+            }
+          },
+        contentAlignment = Alignment.Center
+      ) {
+        Box(
+          modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer(
+              scaleX = scale,
+              scaleY = scale,
+              translationX = offsetX,
+              translationY = offsetY
+            ),
+          contentAlignment = Alignment.Center
+        ) {
+          when {
+            isLoading -> {
+              Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator()
+                Spacer(modifier = Modifier.height(10.dp))
+                Text("Rendering PDF...", color = Color.White, fontSize = 13.sp)
+              }
+            }
+            errorText != null -> {
+              Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(24.dp)
+              ) {
+                Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = Color(0xFFEF4444), modifier = Modifier.size(48.dp))
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(errorText ?: "Error opening PDF", color = Color.White, fontWeight = FontWeight.Medium)
+              }
+            }
+            renderedPages.isEmpty() -> {
+              Text("PDF has no pages.", color = Color.White)
+            }
+            else -> {
+              LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+              ) {
+                itemsIndexed(renderedPages) { idx, bitmap ->
+                  Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color.White,
+                    shadowElevation = 4.dp,
+                    modifier = Modifier.fillMaxWidth()
+                  ) {
+                    Column {
+                      Image(
+                        bitmap = bitmap.asImageBitmap(),
+                        contentDescription = "Page ${idx + 1}",
+                        modifier = Modifier
+                          .fillMaxWidth()
+                          .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)),
+                        contentScale = ContentScale.FillWidth
+                      )
+                      Row(
+                        modifier = Modifier
+                          .fillMaxWidth()
+                          .background(Color(0xFFF1F5F9))
+                          .padding(horizontal = 12.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.End
+                      ) {
+                        Text(
+                          text = "Page ${idx + 1} / ${renderedPages.size}",
+                          fontSize = 11.sp,
+                          fontWeight = FontWeight.SemiBold,
+                          color = Color(0xFF475569)
+                        )
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        if (!isLoading && errorText == null && renderedPages.isNotEmpty()) {
+          Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = Color(0xCC0F172A),
+            modifier = Modifier
+              .align(Alignment.BottomCenter)
+              .padding(bottom = 18.dp)
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+            ) {
+              androidx.compose.material3.TextButton(
+                onClick = {
+                  scale = (scale - 0.5f).coerceIn(1f, 5f)
+                  if (scale <= 1.02f) {
+                    scale = 1f
+                    offsetX = 0f
+                    offsetY = 0f
+                  }
+                }
+              ) {
+                Text("−", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+              }
+              androidx.compose.material3.TextButton(
+                onClick = {
+                  scale = 1f
+                  offsetX = 0f
+                  offsetY = 0f
+                }
+              ) {
+                Text("${String.format(java.util.Locale.US, "%.1f", scale)}x", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+              }
+              androidx.compose.material3.TextButton(
+                onClick = {
+                  scale = (scale + 0.5f).coerceIn(1f, 5f)
+                }
+              ) {
+                Text("+", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
               }
             }
           }

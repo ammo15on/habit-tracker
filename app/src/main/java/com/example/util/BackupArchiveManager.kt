@@ -97,6 +97,8 @@ object BackupArchiveManager {
         put("reminderTime", t.reminderTime ?: "")
         put("isArchived", t.isArchived)
         if (t.eventId != null) put("eventId", t.eventId)
+        put("isDeleted", t.isDeleted)
+        put("deletedAt", t.deletedAt)
       })
     }
     root.put("tasks", tasksArray)
@@ -229,6 +231,8 @@ object BackupArchiveManager {
         put("attachmentsJson", NoteEntity.serializeAttachments(mappedAttachments))
         put("createdAt", n.createdAt)
         put("updatedAt", n.updatedAt)
+        put("isDeleted", n.isDeleted)
+        put("deletedAt", n.deletedAt)
       })
     }
     root.put("notes", notesArray)
@@ -292,7 +296,9 @@ object BackupArchiveManager {
             noteImageUri = rawImg?.let(mediaPathRestorer),
             reminderTime = o.optString("reminderTime", "").takeIf { it.isNotBlank() },
             isArchived = o.optBoolean("isArchived", false),
-            eventId = if (o.has("eventId") && !o.isNull("eventId")) o.optLong("eventId") else null
+            eventId = if (o.has("eventId") && !o.isNull("eventId")) o.optLong("eventId") else null,
+            isDeleted = o.optBoolean("isDeleted", false),
+            deletedAt = o.optLong("deletedAt", 0L)
           )
         )
       }
@@ -470,7 +476,9 @@ object BackupArchiveManager {
             chapterId = if (o.has("chapterId") && !o.isNull("chapterId")) o.optLong("chapterId") else null,
             attachmentsJson = NoteEntity.serializeAttachments(restoredAtts),
             createdAt = o.optLong("createdAt", System.currentTimeMillis()),
-            updatedAt = o.optLong("updatedAt", System.currentTimeMillis())
+            updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
+            isDeleted = o.optBoolean("isDeleted", false),
+            deletedAt = o.optLong("deletedAt", 0L)
           )
         )
       }

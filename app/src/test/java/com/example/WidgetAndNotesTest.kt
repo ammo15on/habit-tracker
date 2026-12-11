@@ -1,5 +1,6 @@
 package com.example
 
+import android.app.Notification
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.widget.FrameLayout
@@ -26,6 +27,8 @@ import com.example.ui.screens.insertSerialNumberPrefix
 import com.example.util.BackupArchiveManager
 import com.example.util.BackupPayload
 import com.example.util.DateUtils
+import com.example.util.NoteFolderPreferences
+import com.example.util.TimerForegroundService
 import com.example.widget.NeetProgressAppWidgetProvider
 import com.example.widget.TasksAppWidgetProvider
 import androidx.compose.ui.text.TextRange
@@ -250,5 +253,88 @@ class WidgetAndNotesTest {
       afterLine1
     )
     assertEquals("1. First law\n2. ", continuedNum2.text)
+
+    val dashLine = TextFieldValue("- Alpha\n", TextRange("- Alpha\n".length))
+    val continuedDash = applySmartListContinuation(
+      TextFieldValue("- Alpha", TextRange("- Alpha".length)),
+      dashLine
+    )
+    assertEquals("- Alpha\n- ", continuedDash.text)
+
+    val parenNum = TextFieldValue("2) Second\n", TextRange("2) Second\n".length))
+    val continuedParen = applySmartListContinuation(
+      TextFieldValue("2) Second", TextRange("2) Second".length)),
+      parenNum
+    )
+    assertEquals("2) Second\n3) ", continuedParen.text)
+
+    val emptyBulletEnter = TextFieldValue("• Alpha\n• \n", TextRange("• Alpha\n• \n".length))
+    val exitedBullet = applySmartListContinuation(
+      TextFieldValue("• Alpha\n• ", TextRange("• Alpha\n• ".length)),
+      emptyBulletEnter
+    )
+    assertEquals("• Alpha\n", exitedBullet.text)
+  }
+
+  @Test
+  fun recycleBin_softDeleteAndRecover_worksForHabitsNotesAndSubfolders() = runBlocking {
+    val taskId = repository.insertTask(name = "Morning Electrostatics", targetDate = DateUtils.today())
+    assertEquals(1, repository.allTasks.first().size)
+
+    val now = System.currentTimeMillis()
+    repository.softDeleteTaskById(taskId, now)
+    assertTrue(repository.allTasks.first().isEmpty())
+    val deletedTasks = repository.deletedTasks.first()
+    assertEquals(1, deletedTasks.size)
+    assertEquals("Morning Electrostatics", deletedTasks.first().name)
+    assertEquals(now, deletedTasks.first().deletedAt)
+
+    repository.recoverTaskById(taskId)
+    assertEquals(1, repository.allTasks.first().size)
+    assertTrue(repository.deletedTasks.first().isEmpty())
+
+    val noteId = repository.saveNoteWithChapterSync(
+      NoteEntity(title = "Wave Optics", content = "Young's double slit", subject = "Physics", chapterName = "Optics")
+    )
+    val insertedNote = repository.allNotes.first().first { it.id == noteId }
+    repository.saveNoteWithChapterSync(insertedNote.copy(isDeleted = true, deletedAt = now))
+    val afterDeleteNote = repository.allNotes.first().first { it.id == noteId }
+    assertTrue(afterDeleteNote.isDeleted)
+    assertEquals(now, afterDeleteNote.deletedAt)
+
+    val folderPrefs = NoteFolderPreferences(context)
+    folderPrefs.addCustomSubfolder("Physics", "Waves Special")
+    folderPrefs.softDeleteSubfolder("Physics", "Waves Special", now)
+    assertEquals(1, folderPrefs.deletedSubfolders.value.size)
+    assertTrue(folderPrefs.customSubfolders.value["Physics"].orEmpty().none { it == "Waves Special" })
+    folderPrefs.recoverDeletedSubfolder(folderPrefs.deletedSubfolders.value.first())
+    assertTrue(folderPrefs.deletedSubfolders.value.isEmpty())
+    assertTrue(folderPrefs.customSubfolders.value["Physics"].orEmpty().contains("Waves Special"))
+  }
+
+  @Test
+  fun timerNotification_runningIsOngoingWithChronometer_pausedIsDismissibleWithoutBanner() {
+    val runningNotif = TimerForegroundService.buildNotification(
+      context = context,
+      taskName = "Organic Chemistry",
+      baseStartEpoch = System.currentTimeMillis() - 125_000L,
+      elapsedSeconds = 125L,
+      isPaused = false
+    )
+    assertTrue((runningNotif.flags and Notification.FLAG_ONGOING_EVENT) != 0)
+    assertTrue(runningNotif.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false))
+    assertEquals("Organic Chemistry", runningNotif.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
+
+    val pausedNotif = TimerForegroundService.buildNotification(
+      context = context,
+      taskName = "Organic Chemistry",
+      baseStartEpoch = 0L,
+      elapsedSeconds = 300L,
+      isPaused = true
+    )
+    assertTrue((pausedNotif.flags and Notification.FLAG_ONGOING_EVENT) == 0)
+    val contentText = pausedNotif.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+    assertTrue(contentText.contains("Paused"))
+    assertTrue(!contentText.contains("Live tracking session active", ignoreCase = true))
   }
 }

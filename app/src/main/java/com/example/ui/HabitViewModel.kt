@@ -345,11 +345,17 @@ class HabitViewModel(
   val allAiChats = repository.allAiChats
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+  val deletedTasks: StateFlow<List<HabitTask>> = repository.deletedTasks
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
   private val noteFolderPreferences: NoteFolderPreferences? = appContext?.let { NoteFolderPreferences(it) }
   val customNoteSubjects: StateFlow<List<String>> =
     noteFolderPreferences?.customSubjects ?: MutableStateFlow(emptyList<String>()).asStateFlow()
   val customNoteSubfolders: StateFlow<Map<String, List<String>>> =
     noteFolderPreferences?.customSubfolders ?: MutableStateFlow(emptyMap<String, List<String>>()).asStateFlow()
+  val deletedNoteSubfolders: StateFlow<List<com.example.util.DeletedSubfolderRecord>> =
+    noteFolderPreferences?.deletedSubfolders
+      ?: MutableStateFlow<List<com.example.util.DeletedSubfolderRecord>>(emptyList()).asStateFlow()
 
   init {
     // Initialize TimerManager with context and repository to restore any active session robustly
@@ -417,8 +423,148 @@ class HabitViewModel(
     noteFolderPreferences?.addCustomSubject(subjectName)
   }
 
+  fun renameSubjectFolder(oldSubject: String, newSubject: String) {
+    val oldTrimmed = oldSubject.trim()
+    val newTrimmed = newSubject.trim()
+    if (oldTrimmed.isBlank() || newTrimmed.isBlank() || oldTrimmed.equals(newTrimmed, ignoreCase = true)) return
+    viewModelScope.launch {
+      noteFolderPreferences?.renameCustomSubject(oldTrimmed, newTrimmed)
+      val notes = repository.getAllNotesSync()
+      notes.forEach { n ->
+        if (!n.isDeleted && n.subject.equals(oldTrimmed, ignoreCase = true)) {
+          repository.saveNoteWithChapterSync(n.copy(subject = newTrimmed, chapterId = null))
+        }
+      }
+    }
+  }
+
+  fun moveSubjectFolder(sourceSubject: String, targetSubject: String) {
+    val src = sourceSubject.trim()
+    val dst = targetSubject.trim()
+    if (src.isBlank() || dst.isBlank() || src.equals(dst, ignoreCase = true)) return
+    viewModelScope.launch {
+      val subfolders = customNoteSubfolders.value[src].orEmpty()
+      subfolders.forEach { sub ->
+        noteFolderPreferences?.moveCustomSubfolder(src, sub, dst)
+      }
+      noteFolderPreferences?.deleteCustomSubject(src)
+      val notes = repository.getAllNotesSync()
+      notes.forEach { n ->
+        if (!n.isDeleted && n.subject.equals(src, ignoreCase = true)) {
+          repository.saveNoteWithChapterSync(n.copy(subject = dst, chapterId = null))
+        }
+      }
+    }
+  }
+
+  fun deleteSubjectFolder(subjectName: String) {
+    val subj = subjectName.trim()
+    if (subj.isBlank()) return
+    viewModelScope.launch {
+      val now = System.currentTimeMillis()
+      val customSubs = customNoteSubfolders.value.entries
+        .firstOrNull { it.key.equals(subj, ignoreCase = true) }?.value.orEmpty()
+      val notes = repository.getAllNotesSync()
+      val noteSubNames = notes
+        .filter { !it.isDeleted && it.subject.equals(subj, ignoreCase = true) && it.chapterName.isNotBlank() }
+        .map { it.chapterName.trim() }
+      (customSubs + noteSubNames).distinctBy { it.lowercase() }.forEach { sub ->
+        noteFolderPreferences?.softDeleteSubfolder(subj, sub, now)
+      }
+      noteFolderPreferences?.deleteCustomSubject(subj)
+      notes.forEach { n ->
+        if (!n.isDeleted && n.subject.equals(subj, ignoreCase = true)) {
+          repository.saveNoteWithChapterSync(n.copy(isDeleted = true, deletedAt = now))
+        }
+      }
+    }
+  }
+
   fun addCustomChapterSubfolder(subjectName: String, subfolderName: String) {
     noteFolderPreferences?.addCustomSubfolder(subjectName, subfolderName)
+  }
+
+  fun renameChapterSubfolder(subject: String, oldSub: String, newSub: String) {
+    if (subject.isBlank() || oldSub.isBlank() || newSub.isBlank() || oldSub.equals(newSub, ignoreCase = true)) return
+    viewModelScope.launch {
+      noteFolderPreferences?.renameCustomSubfolder(subject, oldSub, newSub)
+      val notes = repository.getAllNotesSync()
+      notes.forEach { n ->
+        if (!n.isDeleted && n.subject.equals(subject, ignoreCase = true) && n.chapterName.equals(oldSub, ignoreCase = true)) {
+          repository.saveNoteWithChapterSync(n.copy(chapterName = newSub, chapterId = null))
+        }
+      }
+    }
+  }
+
+  fun moveChapterSubfolder(sourceSubject: String, subfolderName: String, targetSubject: String) {
+    if (sourceSubject.isBlank() || subfolderName.isBlank() || targetSubject.isBlank()) return
+    if (sourceSubject.equals(targetSubject, ignoreCase = true)) return
+    viewModelScope.launch {
+      noteFolderPreferences?.moveCustomSubfolder(sourceSubject, subfolderName, targetSubject)
+      val notes = repository.getAllNotesSync()
+      notes.forEach { n ->
+        if (!n.isDeleted &&
+          n.subject.equals(sourceSubject, ignoreCase = true) &&
+          n.chapterName.equals(subfolderName, ignoreCase = true)
+        ) {
+          repository.saveNoteWithChapterSync(n.copy(subject = targetSubject, chapterId = null))
+        }
+      }
+    }
+  }
+
+  fun deleteChapterSubfolder(subject: String, subfolderName: String) {
+    if (subject.isBlank() || subfolderName.isBlank()) return
+    viewModelScope.launch {
+      val now = System.currentTimeMillis()
+      noteFolderPreferences?.softDeleteSubfolder(subject, subfolderName, now)
+      val notes = repository.getAllNotesSync()
+      notes.forEach { n ->
+        if (!n.isDeleted &&
+          n.subject.equals(subject, ignoreCase = true) &&
+          n.chapterName.equals(subfolderName, ignoreCase = true)
+        ) {
+          repository.saveNoteWithChapterSync(n.copy(isDeleted = true, deletedAt = now))
+        }
+      }
+    }
+  }
+
+  fun recoverDeletedSubfolder(record: com.example.util.DeletedSubfolderRecord) {
+    viewModelScope.launch {
+      if (NeetChapter.SUBJECTS.none { it.equals(record.subject, ignoreCase = true) }) {
+        noteFolderPreferences?.addCustomSubject(record.subject)
+      }
+      noteFolderPreferences?.recoverDeletedSubfolder(record)
+      val notes = repository.getAllNotesSync()
+      notes.forEach { n ->
+        if (n.isDeleted &&
+          n.subject.equals(record.subject, ignoreCase = true) &&
+          n.chapterName.equals(record.subfolderName, ignoreCase = true)
+        ) {
+          repository.saveNoteWithChapterSync(n.copy(isDeleted = false, deletedAt = 0L))
+        }
+      }
+    }
+  }
+
+  fun permanentlyDeleteSubfolder(record: com.example.util.DeletedSubfolderRecord) {
+    viewModelScope.launch {
+      noteFolderPreferences?.permanentlyDeleteSubfolder(record)
+      val notes = repository.getAllNotesSync()
+      notes.forEach { n ->
+        if (n.isDeleted &&
+          n.subject.equals(record.subject, ignoreCase = true) &&
+          n.chapterName.equals(record.subfolderName, ignoreCase = true)
+        ) {
+          n.getAttachments().forEach { att ->
+            com.example.util.NoteMediaUtils.deleteMediaFileIfLocal(att.filePath)
+          }
+          repository.deleteNoteWithChapterSync(n)
+        }
+      }
+    }
   }
 
   fun saveNote(note: NoteEntity, onSaved: (Long) -> Unit = {}) {
@@ -434,14 +580,39 @@ class HabitViewModel(
     }
   }
 
-  fun deleteNote(note: NoteEntity) {
+  fun softDeleteNote(note: NoteEntity) {
+    viewModelScope.launch {
+      val deleted = note.copy(isDeleted = true, deletedAt = System.currentTimeMillis())
+      repository.saveNoteWithChapterSync(deleted)
+    }
+  }
+
+  fun recoverNote(note: NoteEntity) {
+    viewModelScope.launch {
+      if (note.subject.isNotBlank() && NeetChapter.SUBJECTS.none { it.equals(note.subject, ignoreCase = true) }) {
+        noteFolderPreferences?.addCustomSubject(note.subject)
+      }
+      if (note.subject.isNotBlank() && note.chapterName.isNotBlank()) {
+        noteFolderPreferences?.addCustomSubfolder(note.subject, note.chapterName)
+      }
+      val recovered = note.copy(isDeleted = false, deletedAt = 0L)
+      repository.saveNoteWithChapterSync(recovered)
+    }
+  }
+
+  fun permanentlyDeleteNote(note: NoteEntity) {
     viewModelScope.launch {
       note.getAttachments().forEach { att ->
-        NoteMediaUtils.deleteMediaFileIfLocal(att.filePath)
+        com.example.util.NoteMediaUtils.deleteMediaFileIfLocal(att.filePath)
       }
       repository.deleteNoteWithChapterSync(note)
     }
   }
+
+  fun deleteNote(note: NoteEntity) {
+    softDeleteNote(note)
+  }
+
 
   // Combined UI State for currently selected date (Tasks sorted: Incomplete first, Finished at bottom)
   val tasksForSelectedDate: StateFlow<List<TaskItemUiState>> = combine(
@@ -1311,19 +1482,40 @@ class HabitViewModel(
       com.example.util.TimerManager.stopTimer()
     }
     viewModelScope.launch {
-      val allTasks = allTasksFlow.stateIn(viewModelScope).value
+      val allTasks = allTasksState.value
       val task = allTasks.find { it.id == taskId }
-      repository.deleteTaskById(taskId)
+      repository.softDeleteTaskById(taskId)
+      if (appContext != null) {
+        AlarmScheduler.cancelAlarm(appContext, taskId)
+      }
 
       // If task was for a specific date, also delete any corresponding planned task
       if (task != null && task.targetDate != null) {
-        val plans = repository.allPlannedTasks.stateIn(viewModelScope).value
+        val plans = allPlannedTasks.value
         val matchedPlan = plans.find {
           it.title.equals(task.name, ignoreCase = true) && it.date == task.targetDate
         }
         if (matchedPlan != null) {
           repository.deletePlannedTaskById(matchedPlan.id)
         }
+      }
+    }
+  }
+
+  fun recoverTask(task: HabitTask) {
+    viewModelScope.launch {
+      repository.recoverTaskById(task.id)
+      if (appContext != null && !task.reminderTime.isNullOrBlank()) {
+        AlarmScheduler.scheduleAlarm(appContext, task.copy(isDeleted = false, deletedAt = 0L))
+      }
+    }
+  }
+
+  fun permanentlyDeleteTask(task: HabitTask) {
+    viewModelScope.launch {
+      repository.deleteTaskById(task.id)
+      if (appContext != null) {
+        AlarmScheduler.cancelAlarm(appContext, task.id)
       }
     }
   }
@@ -1509,18 +1701,18 @@ class HabitViewModel(
 
   fun deletePlannedTask(taskId: Long) {
     viewModelScope.launch {
-      val plans = repository.allPlannedTasks.stateIn(viewModelScope).value
+      val plans = repository.allPlannedTasks.first()
       val plan = plans.find { it.id == taskId }
       repository.deletePlannedTaskById(taskId)
 
       // Also clean up matching HabitTask if it was single-day for that date
       if (plan != null) {
-        val allTasks = allTasksFlow.stateIn(viewModelScope).value
+        val allTasks = allTasksFlow.first()
         val matched = allTasks.find {
           it.name.equals(plan.title, ignoreCase = true) && it.targetDate == plan.date
         }
         if (matched != null) {
-          repository.deleteTaskById(matched.id)
+          repository.softDeleteTaskById(matched.id)
         }
       }
     }

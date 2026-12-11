@@ -7,9 +7,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +43,7 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Folder
@@ -71,6 +74,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,8 +84,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
@@ -108,7 +114,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun FullScreenNotesHubDialog(
   viewModel: HabitViewModel,
@@ -116,12 +122,22 @@ fun FullScreenNotesHubDialog(
   onDismiss: () -> Unit
 ) {
   val context = LocalContext.current
+  val haptic = LocalHapticFeedback.current
   val allNotes by viewModel.allNotes.collectAsStateWithLifecycle()
+  val deletedTasks by viewModel.deletedTasks.collectAsStateWithLifecycle()
+  val deletedSubfolders by viewModel.deletedNoteSubfolders.collectAsStateWithLifecycle()
   val allChapters by viewModel.allNeetChapters.collectAsStateWithLifecycle()
   val customSubjects by viewModel.customNoteSubjects.collectAsStateWithLifecycle()
   val customSubfolders by viewModel.customNoteSubfolders.collectAsStateWithLifecycle()
   val currentBgUri by viewModel.selectedBackgroundImageUri.collectAsStateWithLifecycle()
   val currentUiOpacity by viewModel.selectedUiOpacity.collectAsStateWithLifecycle()
+
+  val activeNotes = remember(allNotes) { allNotes.filter { !it.isDeleted } }
+  val deletedNotes = remember(allNotes) { allNotes.filter { it.isDeleted }.sortedByDescending { it.deletedAt } }
+  val deletedSubKeys = remember(deletedSubfolders) {
+    deletedSubfolders.map { subfolderKey(it.subject, it.subfolderName) }.toSet()
+  }
+  val recycleBinCount = deletedNotes.size + deletedTasks.size + deletedSubfolders.size
 
   val launchedDirectlyToChapter = !launchRequest.initialSubject.isNullOrBlank() &&
     !launchRequest.initialChapterName.isNullOrBlank()
@@ -134,12 +150,26 @@ fun FullScreenNotesHubDialog(
   var searchQuery by remember { mutableStateOf("") }
   var showCreateSubjectDialog by remember { mutableStateOf(false) }
   var showCreateSubfolderDialog by remember { mutableStateOf(false) }
+  var showRecycleBin by remember { mutableStateOf(false) }
+
+  var subjectActionTarget by remember { mutableStateOf<String?>(null) }
+  var subfolderActionTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+  var noteActionTarget by remember { mutableStateOf<NoteEntity?>(null) }
+
+  var renamingSubject by remember { mutableStateOf<String?>(null) }
+  var movingSubject by remember { mutableStateOf<String?>(null) }
+  var renamingSubfolder by remember { mutableStateOf<Pair<String, String>?>(null) }
+  var movingSubfolder by remember { mutableStateOf<Pair<String, String>?>(null) }
+  var renamingNote by remember { mutableStateOf<NoteEntity?>(null) }
+  var movingNote by remember { mutableStateOf<NoteEntity?>(null) }
+
   var previewImageAttachment by remember { mutableStateOf<NoteAttachment?>(null) }
   var previewPdfAttachment by remember { mutableStateOf<NoteAttachment?>(null) }
 
   val handleBackNavigation: () -> Unit = {
     when {
       editingNote != null -> editingNote = null
+      showRecycleBin -> showRecycleBin = false
       launchedDirectlyToChapter -> onDismiss()
       selectedChapterName != null -> {
         selectedChapterName = null
@@ -148,6 +178,19 @@ fun FullScreenNotesHubDialog(
       selectedSubject != null -> selectedSubject = null
       else -> onDismiss()
     }
+  }
+
+  val subjectsList = remember(customSubjects, allChapters, activeNotes) {
+    val ordered = linkedSetOf<String>()
+    NeetChapter.SUBJECTS.forEach { ordered.add(it) }
+    customSubjects.forEach { if (it.isNotBlank()) ordered.add(it.trim()) }
+    allChapters.forEach { if (it.subject.isNotBlank()) ordered.add(it.subject.trim()) }
+    activeNotes.forEach { n ->
+      if (n.subject.isNotBlank() && ordered.none { it.equals(n.subject, ignoreCase = true) }) {
+        ordered.add(n.subject.trim())
+      }
+    }
+    ordered.toList()
   }
 
   Dialog(
@@ -186,7 +229,12 @@ fun FullScreenNotesHubDialog(
             allChapters = allChapters,
             customSubjects = customSubjects,
             customSubfolders = customSubfolders,
-            onSave = { saved ->
+            onAutoSave = { draft, onIdAssigned ->
+              viewModel.saveNote(draft) { newId ->
+                onIdAssigned(newId)
+              }
+            },
+            onSaveAndExit = { saved ->
               viewModel.saveNote(saved) {
                 editingNote = null
               }
@@ -202,19 +250,6 @@ fun FullScreenNotesHubDialog(
             onPreviewPdf = { previewPdfAttachment = it }
           )
         } else {
-          val subjectsList = remember(customSubjects, allChapters, allNotes) {
-            val ordered = linkedSetOf<String>()
-            NeetChapter.SUBJECTS.forEach { ordered.add(it) }
-            customSubjects.forEach { if (it.isNotBlank()) ordered.add(it.trim()) }
-            allChapters.forEach { if (it.subject.isNotBlank()) ordered.add(it.subject.trim()) }
-            allNotes.forEach { n ->
-              if (n.subject.isNotBlank() && ordered.none { it.equals(n.subject, ignoreCase = true) }) {
-                ordered.add(n.subject.trim())
-              }
-            }
-            ordered.toList()
-          }
-
           Scaffold(
             topBar = {
               TopAppBar(
@@ -222,6 +257,7 @@ fun FullScreenNotesHubDialog(
                   Column {
                     Text(
                       text = when {
+                        showRecycleBin -> "Recycle Bin"
                         selectedChapterName != null -> selectedChapterName!!
                         selectedSubject != null -> selectedSubject!!
                         else -> "Notes & Study Material"
@@ -231,16 +267,25 @@ fun FullScreenNotesHubDialog(
                       maxLines = 1,
                       overflow = TextOverflow.Ellipsis
                     )
-                    if (selectedSubject != null) {
-                      Text(
-                        text = if (selectedChapterName != null) {
-                          "${selectedSubject} › Chapter Subfolder"
-                        } else {
-                          "Notes › Subject Folder"
-                        },
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                      )
+                    when {
+                      showRecycleBin -> {
+                        Text(
+                          text = "Deleted notes, habits & subfolders",
+                          fontSize = 11.sp,
+                          color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                      }
+                      selectedSubject != null -> {
+                        Text(
+                          text = if (selectedChapterName != null) {
+                            "${selectedSubject} › Chapter Subfolder"
+                          } else {
+                            "Notes › Subject Folder"
+                          },
+                          fontSize = 11.sp,
+                          color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                      }
                     }
                   }
                 },
@@ -253,19 +298,21 @@ fun FullScreenNotesHubDialog(
                   }
                 },
                 actions = {
-                  if (selectedSubject == null) {
-                    IconButton(
-                      onClick = { showCreateSubjectDialog = true },
-                      modifier = Modifier.testTag("notes_new_subject_btn")
-                    ) {
-                      Icon(Icons.Default.CreateNewFolder, contentDescription = "New Subject Folder")
-                    }
-                  } else if (selectedChapterName == null) {
-                    IconButton(
-                      onClick = { showCreateSubfolderDialog = true },
-                      modifier = Modifier.testTag("notes_new_subfolder_btn")
-                    ) {
-                      Icon(Icons.Default.CreateNewFolder, contentDescription = "New Chapter Subfolder")
+                  if (!showRecycleBin) {
+                    if (selectedSubject == null) {
+                      IconButton(
+                        onClick = { showCreateSubjectDialog = true },
+                        modifier = Modifier.testTag("notes_new_subject_btn")
+                      ) {
+                        Icon(Icons.Default.CreateNewFolder, contentDescription = "New Subject Folder")
+                      }
+                    } else if (selectedChapterName == null) {
+                      IconButton(
+                        onClick = { showCreateSubfolderDialog = true },
+                        modifier = Modifier.testTag("notes_new_subfolder_btn")
+                      ) {
+                        Icon(Icons.Default.CreateNewFolder, contentDescription = "New Chapter Subfolder")
+                      }
                     }
                   }
                   IconButton(
@@ -279,18 +326,20 @@ fun FullScreenNotesHubDialog(
               )
             },
             floatingActionButton = {
-              FloatingActionButton(
-                onClick = {
-                  editingNote = NoteEntity(
-                    title = if (selectedChapterName != null) "${selectedChapterName} Notes" else "",
-                    subject = selectedSubject ?: "",
-                    chapterName = selectedChapterName ?: "",
-                    chapterId = selectedChapterId
-                  )
-                },
-                modifier = Modifier.testTag("notes_fab_add")
-              ) {
-                Icon(Icons.Default.NoteAdd, contentDescription = "Create Note")
+              if (!showRecycleBin) {
+                FloatingActionButton(
+                  onClick = {
+                    editingNote = NoteEntity(
+                      title = if (selectedChapterName != null) "${selectedChapterName} Notes" else "",
+                      subject = selectedSubject ?: "",
+                      chapterName = selectedChapterName ?: "",
+                      chapterId = selectedChapterId
+                    )
+                  },
+                  modifier = Modifier.testTag("notes_fab_add")
+                ) {
+                  Icon(Icons.Default.NoteAdd, contentDescription = "Create Note")
+                }
               }
             },
             containerColor = Color.Transparent
@@ -301,488 +350,580 @@ fun FullScreenNotesHubDialog(
                 .padding(padding)
                 .padding(horizontal = 16.dp)
             ) {
-              // Search bar on Root & Subject screens
-              if (selectedChapterName == null) {
-                OutlinedTextField(
-                  value = searchQuery,
-                  onValueChange = { searchQuery = it },
-                  placeholder = { Text("Search notes, subjects, chapters...", fontSize = 13.sp) },
-                  leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                  trailingIcon = {
-                    if (searchQuery.isNotBlank()) {
-                      IconButton(onClick = { searchQuery = "" }) {
-                        Icon(Icons.Default.Clear, contentDescription = "Clear Search")
-                      }
-                    }
-                  },
-                  singleLine = true,
-                  shape = RoundedCornerShape(12.dp),
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("notes_search_input")
+              if (showRecycleBin) {
+                RecycleBinView(
+                  deletedNotes = deletedNotes,
+                  deletedHabits = deletedTasks,
+                  deletedSubfolders = deletedSubfolders,
+                  onRecoverNotes = { notes -> notes.forEach { viewModel.recoverNote(it) } },
+                  onDeleteNotesForever = { notes -> notes.forEach { viewModel.permanentlyDeleteNote(it) } },
+                  onRecoverHabits = { habits -> habits.forEach { viewModel.recoverTask(it) } },
+                  onDeleteHabitsForever = { habits -> habits.forEach { viewModel.permanentlyDeleteTask(it) } },
+                  onRecoverSubfolders = { subs -> subs.forEach { viewModel.recoverDeletedSubfolder(it) } },
+                  onDeleteSubfoldersForever = { subs -> subs.forEach { viewModel.permanentlyDeleteSubfolder(it) } }
                 )
-                Spacer(modifier = Modifier.height(10.dp))
-              }
-
-              val trimmedQuery = searchQuery.trim()
-              if (trimmedQuery.isNotBlank() && selectedChapterName == null) {
-                val matchingNotes = allNotes.filter { n ->
-                  val matchesFolder = selectedSubject == null || n.subject.equals(selectedSubject, ignoreCase = true)
-                  val matchesText = n.title.contains(trimmedQuery, ignoreCase = true) ||
-                    n.content.contains(trimmedQuery, ignoreCase = true) ||
-                    n.subject.contains(trimmedQuery, ignoreCase = true) ||
-                    n.chapterName.contains(trimmedQuery, ignoreCase = true)
-                  matchesFolder && matchesText
+              } else {
+                // Search bar on Root & Subject screens
+                if (selectedChapterName == null) {
+                  OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Search notes, subjects, chapters...", fontSize = 13.sp) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    trailingIcon = {
+                      if (searchQuery.isNotBlank()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                          Icon(Icons.Default.Clear, contentDescription = "Clear Search")
+                        }
+                      }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .testTag("notes_search_input")
+                  )
+                  Spacer(modifier = Modifier.height(10.dp))
                 }
-                LazyColumn(
-                  modifier = Modifier.fillMaxSize(),
-                  contentPadding = PaddingValues(bottom = 88.dp),
-                  verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                  item {
-                    Text(
-                      text = "Search Results (${matchingNotes.size})",
-                      style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                    )
+
+                val trimmedQuery = searchQuery.trim()
+                if (trimmedQuery.isNotBlank() && selectedChapterName == null) {
+                  val matchingNotes = activeNotes.filter { n ->
+                    val matchesFolder = selectedSubject == null || n.subject.equals(selectedSubject, ignoreCase = true)
+                    val matchesText = n.title.contains(trimmedQuery, ignoreCase = true) ||
+                      n.content.contains(trimmedQuery, ignoreCase = true) ||
+                      n.subject.contains(trimmedQuery, ignoreCase = true) ||
+                      n.chapterName.contains(trimmedQuery, ignoreCase = true)
+                    matchesFolder && matchesText
                   }
-                  if (matchingNotes.isEmpty()) {
+                  LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 88.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                  ) {
                     item {
-                      EmptyNotesCard(
-                        title = "No matching notes",
-                        subtitle = "Try another keyword or create a new note."
-                      )
-                    }
-                  } else {
-                    items(matchingNotes, key = { it.id }) { note ->
-                      NoteListCard(
-                        note = note,
-                        showFolderBadge = true,
-                        onOpen = { editingNote = note },
-                        onDelete = { viewModel.deleteNote(note) },
-                        onPreviewImage = { previewImageAttachment = it },
-                        onPreviewPdf = { previewPdfAttachment = it }
-                      )
-                    }
-                  }
-                }
-              } else if (selectedSubject == null) {
-                // ROOT VIEW: Subject Folders + Normal Notes (No Subfolder)
-                val normalNotes = remember(allNotes) {
-                  allNotes.filter { it.subject.isBlank() && it.chapterName.isBlank() }
-                }
-
-                LazyColumn(
-                  modifier = Modifier.fillMaxSize(),
-                  contentPadding = PaddingValues(bottom = 88.dp),
-                  verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                  // Quick Action Bar
-                  item {
-                    Row(
-                      modifier = Modifier.fillMaxWidth(),
-                      horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                      Button(
-                        onClick = {
-                          editingNote = NoteEntity(subject = "", chapterName = "", chapterId = null)
-                        },
-                        modifier = Modifier
-                          .weight(1f)
-                          .testTag("btn_create_normal_note"),
-                        shape = RoundedCornerShape(12.dp)
-                      ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Normal Note", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                      }
-                      OutlinedButton(
-                        onClick = { showCreateSubjectDialog = true },
-                        modifier = Modifier
-                          .weight(1f)
-                          .testTag("btn_create_subject_folder"),
-                        shape = RoundedCornerShape(12.dp)
-                      ) {
-                        Icon(Icons.Default.CreateNewFolder, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Subject Folder", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                      }
-                    }
-                  }
-
-                  item {
-                    Text(
-                      text = "Subject Folders (${subjectsList.size})",
-                      style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                    )
-                  }
-
-                  items(subjectsList, key = { "subj_$it" }) { subj ->
-                    val subjColor = subjectAccentColor(subj)
-                    val subjChapters = allChapters.filter { it.subject.equals(subj, ignoreCase = true) }
-                    val extraSubs = customSubfolders[subj].orEmpty()
-                    val noteSubNames = allNotes
-                      .filter { it.subject.equals(subj, ignoreCase = true) && it.chapterName.isNotBlank() }
-                      .map { it.chapterName.trim() }
-                    val subfolderCount = (subjChapters.map { it.name.trim() } + extraSubs + noteSubNames)
-                      .distinctBy { it.lowercase() }.size
-                    val subjNotes = allNotes.filter { it.subject.equals(subj, ignoreCase = true) }
-                    val attachmentCount = subjNotes.sumOf { it.getAttachments().size }
-
-                    Card(
-                      modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("subject_folder_${subj.lowercase()}")
-                        .clickable {
-                          selectedSubject = subj
-                          selectedChapterName = null
-                          selectedChapterId = null
-                        },
-                      shape = RoundedCornerShape(14.dp),
-                      colors = CardDefaults.cardColors(containerColor = Color.Transparent),
-                      border = BorderStroke(1.dp, subjColor.copy(alpha = 0.35f))
-                    ) {
-                      Row(
-                        modifier = Modifier
-                          .fillMaxWidth()
-                          .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                      ) {
-                        Box(
-                          modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(subjColor.copy(alpha = 0.16f)),
-                          contentAlignment = Alignment.Center
-                        ) {
-                          Icon(
-                            imageVector = Icons.Default.Folder,
-                            contentDescription = "$subj Folder",
-                            tint = subjColor,
-                            modifier = Modifier.size(24.dp)
-                          )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                          Text(
-                            text = subj,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                          )
-                          Text(
-                            text = "$subfolderCount chapter subfolders • ${subjNotes.size} notes" +
-                              if (attachmentCount > 0) " • $attachmentCount files" else "",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                          )
-                        }
-                      }
-                    }
-                  }
-
-                  item {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Row(
-                      modifier = Modifier.fillMaxWidth(),
-                      horizontalArrangement = Arrangement.SpaceBetween,
-                      verticalAlignment = Alignment.CenterVertically
-                    ) {
                       Text(
-                        text = "Normal Notes (No Subfolder) (${normalNotes.size})",
+                        text = "Search Results (${matchingNotes.size})",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                       )
                     }
+                    if (matchingNotes.isEmpty()) {
+                      item {
+                        EmptyNotesCard(
+                          title = "No matching notes",
+                          subtitle = "Try another keyword or create a new note."
+                        )
+                      }
+                    } else {
+                      items(matchingNotes, key = { it.id }) { note ->
+                        NoteListCard(
+                          note = note,
+                          showFolderBadge = true,
+                          onOpen = { editingNote = note },
+                          onLongClick = { noteActionTarget = note },
+                          onDelete = { viewModel.deleteNote(note) },
+                          onPreviewImage = { previewImageAttachment = it },
+                          onPreviewPdf = { previewPdfAttachment = it }
+                        )
+                      }
+                    }
+                  }
+                } else if (selectedSubject == null) {
+                  // ROOT VIEW: Subject Folders + Recycle Bin + Normal Notes (No Subfolder)
+                  val normalNotes = remember(activeNotes) {
+                    activeNotes.filter { it.subject.isBlank() && it.chapterName.isBlank() }
                   }
 
-                  if (normalNotes.isEmpty()) {
+                  LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 88.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                  ) {
+                    // Quick Action Bar
                     item {
-                      EmptyNotesCard(
-                        title = "No normal notes yet",
-                        subtitle = "Tap '+ Normal Note' above for quick notes outside any subject folder."
-                      )
-                    }
-                  } else {
-                    items(normalNotes, key = { it.id }) { note ->
-                      NoteListCard(
-                        note = note,
-                        showFolderBadge = false,
-                        onOpen = { editingNote = note },
-                        onDelete = { viewModel.deleteNote(note) },
-                        onPreviewImage = { previewImageAttachment = it },
-                        onPreviewPdf = { previewPdfAttachment = it }
-                      )
-                    }
-                  }
-                }
-              } else if (selectedChapterName == null) {
-                // SUBJECT VIEW: Chapter Sub-folders + Subject-level notes
-                val currentSubj = selectedSubject!!
-                val subjColor = subjectAccentColor(currentSubj)
-                val chapterSubfolders = remember(currentSubj, allChapters, customSubfolders, allNotes) {
-                  val map = linkedMapOf<String, Pair<NeetChapter?, String>>()
-                  allChapters
-                    .filter { it.subject.equals(currentSubj, ignoreCase = true) }
-                    .forEach { ch -> map[ch.name.trim().lowercase()] = ch to ch.name }
-                  customSubfolders[currentSubj].orEmpty().forEach { subName ->
-                    val k = subName.trim().lowercase()
-                    if (!map.containsKey(k)) map[k] = null to subName.trim()
-                  }
-                  allNotes
-                    .filter { it.subject.equals(currentSubj, ignoreCase = true) && it.chapterName.isNotBlank() }
-                    .forEach { n ->
-                      val k = n.chapterName.trim().lowercase()
-                      if (!map.containsKey(k)) map[k] = null to n.chapterName.trim()
-                    }
-                  map.values.toList()
-                }
-                val subjectDirectNotes = remember(currentSubj, allNotes) {
-                  allNotes.filter {
-                    it.subject.equals(currentSubj, ignoreCase = true) && it.chapterName.isBlank()
-                  }
-                }
-
-                LazyColumn(
-                  modifier = Modifier.fillMaxSize(),
-                  contentPadding = PaddingValues(bottom = 88.dp),
-                  verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                  item {
-                    Row(
-                      modifier = Modifier.fillMaxWidth(),
-                      horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                      OutlinedButton(
-                        onClick = { showCreateSubfolderDialog = true },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(10.dp)
-                      ) {
-                        Icon(Icons.Default.CreateNewFolder, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("New Subfolder", fontSize = 12.sp)
-                      }
-                      Button(
-                        onClick = {
-                          editingNote = NoteEntity(
-                            subject = currentSubj,
-                            chapterName = "",
-                            chapterId = null
-                          )
-                        },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(10.dp)
-                      ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Subject Note", fontSize = 12.sp)
-                      }
-                    }
-                  }
-
-                  item {
-                    Text(
-                      text = "Chapter Subfolders (${chapterSubfolders.size})",
-                      style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                    )
-                  }
-
-                  items(chapterSubfolders, key = { (_, name) -> "sub_${currentSubj}_$name" }) { (neetChapter, chName) ->
-                    val chNotes = allNotes.filter { n ->
-                      (neetChapter != null && n.chapterId == neetChapter.id) ||
-                        (n.subject.equals(currentSubj, ignoreCase = true) && n.chapterName.equals(chName, ignoreCase = true))
-                    }
-                    val mediaCount = chNotes.sumOf { it.getAttachments().size }
-
-                    Card(
-                      modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("chapter_subfolder_${chName.lowercase()}")
-                        .clickable {
-                          selectedChapterName = chName
-                          selectedChapterId = neetChapter?.id
-                        },
-                      shape = RoundedCornerShape(12.dp),
-                      colors = CardDefaults.cardColors(containerColor = Color.Transparent),
-                      border = BorderStroke(
-                        1.dp,
-                        if (chNotes.isNotEmpty()) subjColor.copy(alpha = 0.45f)
-                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                      )
-                    ) {
                       Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                      ) {
+                        Button(
+                          onClick = {
+                            editingNote = NoteEntity(subject = "", chapterName = "", chapterId = null)
+                          },
+                          modifier = Modifier
+                            .weight(1f)
+                            .testTag("btn_create_normal_note"),
+                          shape = RoundedCornerShape(12.dp)
+                        ) {
+                          Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                          Spacer(modifier = Modifier.width(6.dp))
+                          Text("Normal Note", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                          onClick = { showCreateSubjectDialog = true },
+                          modifier = Modifier
+                            .weight(1f)
+                            .testTag("btn_create_subject_folder"),
+                          shape = RoundedCornerShape(12.dp)
+                        ) {
+                          Icon(Icons.Default.CreateNewFolder, contentDescription = null, modifier = Modifier.size(16.dp))
+                          Spacer(modifier = Modifier.width(6.dp))
+                          Text("Subject Folder", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                      }
+                    }
+
+                    item {
+                      Text(
+                        text = "Subject Folders (${subjectsList.size})",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                      )
+                    }
+
+                    items(subjectsList, key = { "subj_$it" }) { subj ->
+                      val subjColor = subjectAccentColor(subj)
+                      val subjChapters = allChapters
+                        .filter { it.subject.equals(subj, ignoreCase = true) }
+                        .filterNot { deletedSubKeys.contains(subfolderKey(subj, it.name)) }
+                      val extraSubs = customSubfolders.entries
+                        .firstOrNull { it.key.equals(subj, ignoreCase = true) }
+                        ?.value.orEmpty()
+                        .filterNot { deletedSubKeys.contains(subfolderKey(subj, it)) }
+                      val noteSubNames = activeNotes
+                        .filter { it.subject.equals(subj, ignoreCase = true) && it.chapterName.isNotBlank() }
+                        .map { it.chapterName.trim() }
+                        .filterNot { deletedSubKeys.contains(subfolderKey(subj, it)) }
+                      val subfolderCount = (subjChapters.map { it.name.trim() } + extraSubs + noteSubNames)
+                        .distinctBy { it.lowercase() }.size
+                      val subjNotes = activeNotes.filter { it.subject.equals(subj, ignoreCase = true) }
+                      val attachmentCount = subjNotes.sumOf { it.getAttachments().size }
+
+                      Card(
                         modifier = Modifier
                           .fillMaxWidth()
-                          .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                          .testTag("subject_folder_${subj.lowercase()}")
+                          .combinedClickable(
+                            onClick = {
+                              selectedSubject = subj
+                              selectedChapterName = null
+                              selectedChapterId = null
+                            },
+                            onLongClick = {
+                              haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                              subjectActionTarget = subj
+                            }
+                          ),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+                        border = BorderStroke(1.dp, subjColor.copy(alpha = 0.35f))
                       ) {
-                        Box(
+                        Row(
                           modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(subjColor.copy(alpha = 0.14f)),
-                          contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                          verticalAlignment = Alignment.CenterVertically
                         ) {
-                          Icon(
-                            imageVector = Icons.Default.FolderOpen,
-                            contentDescription = "$chName Subfolder",
-                            tint = subjColor,
-                            modifier = Modifier.size(20.dp)
-                          )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                          Text(
-                            text = chName,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 14.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                          )
-                          Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                          Box(
+                            modifier = Modifier
+                              .size(44.dp)
+                              .clip(RoundedCornerShape(12.dp))
+                              .background(subjColor.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
                           ) {
+                            Icon(
+                              imageVector = Icons.Default.Folder,
+                              contentDescription = "$subj Folder",
+                              tint = subjColor,
+                              modifier = Modifier.size(24.dp)
+                            )
+                          }
+                          Spacer(modifier = Modifier.width(12.dp))
+                          Column(modifier = Modifier.weight(1f)) {
                             Text(
-                              text = "${chNotes.size} note${if (chNotes.size == 1) "" else "s"}" +
-                                if (mediaCount > 0) " • $mediaCount files" else "",
-                              fontSize = 11.sp,
+                              text = subj,
+                              fontWeight = FontWeight.Bold,
+                              fontSize = 15.sp,
+                              color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                              text = "$subfolderCount chapter subfolders • ${subjNotes.size} notes" +
+                                if (attachmentCount > 0) " • $attachmentCount files" else "",
+                              fontSize = 12.sp,
                               color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            if (neetChapter != null) {
-                              Box(
-                                modifier = Modifier
-                                  .clip(RoundedCornerShape(4.dp))
-                                  .background(Color(0xFF10B981).copy(alpha = 0.14f))
-                                  .padding(horizontal = 5.dp, vertical = 1.dp)
-                              ) {
-                                Text(
-                                  text = "NEET Sync",
-                                  fontSize = 10.sp,
-                                  fontWeight = FontWeight.Bold,
-                                  color = Color(0xFF10B981)
-                                )
+                          }
+                        }
+                      }
+                    }
+
+                    // Recycle Bin Subfolder Card
+                    item {
+                      val binColor = Color(0xFFEF4444)
+                      Card(
+                        modifier = Modifier
+                          .fillMaxWidth()
+                          .testTag("recycle_bin_folder")
+                          .clickable { showRecycleBin = true },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+                        border = BorderStroke(1.dp, binColor.copy(alpha = 0.4f))
+                      ) {
+                        Row(
+                          modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                          verticalAlignment = Alignment.CenterVertically
+                        ) {
+                          Box(
+                            modifier = Modifier
+                              .size(44.dp)
+                              .clip(RoundedCornerShape(12.dp))
+                              .background(binColor.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                          ) {
+                            Icon(
+                              imageVector = Icons.Default.DeleteSweep,
+                              contentDescription = "Recycle Bin",
+                              tint = binColor,
+                              modifier = Modifier.size(24.dp)
+                            )
+                          }
+                          Spacer(modifier = Modifier.width(12.dp))
+                          Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                              text = "Recycle Bin",
+                              fontWeight = FontWeight.Bold,
+                              fontSize = 15.sp,
+                              color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                              text = "${deletedNotes.size} notes • ${deletedTasks.size} habits • ${deletedSubfolders.size} subfolders ($recycleBinCount total)",
+                              fontSize = 12.sp,
+                              color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                          }
+                        }
+                      }
+                    }
+
+                    item {
+                      Spacer(modifier = Modifier.height(4.dp))
+                      Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                      ) {
+                        Text(
+                          text = "Normal Notes (No Subfolder) (${normalNotes.size})",
+                          style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                        )
+                      }
+                    }
+
+                    if (normalNotes.isEmpty()) {
+                      item {
+                        EmptyNotesCard(
+                          title = "No normal notes yet",
+                          subtitle = "Tap '+ Normal Note' above for quick notes outside any subject folder."
+                        )
+                      }
+                    } else {
+                      items(normalNotes, key = { it.id }) { note ->
+                        NoteListCard(
+                          note = note,
+                          showFolderBadge = false,
+                          onOpen = { editingNote = note },
+                          onLongClick = { noteActionTarget = note },
+                          onDelete = { viewModel.deleteNote(note) },
+                          onPreviewImage = { previewImageAttachment = it },
+                          onPreviewPdf = { previewPdfAttachment = it }
+                        )
+                      }
+                    }
+                  }
+                } else if (selectedChapterName == null) {
+                  // SUBJECT VIEW: Chapter Sub-folders + Subject-level notes
+                  val currentSubj = selectedSubject!!
+                  val subjColor = subjectAccentColor(currentSubj)
+                  val chapterSubfolders = remember(currentSubj, allChapters, customSubfolders, activeNotes, deletedSubKeys) {
+                    val map = linkedMapOf<String, Pair<NeetChapter?, String>>()
+                    allChapters
+                      .filter { it.subject.equals(currentSubj, ignoreCase = true) }
+                      .filterNot { deletedSubKeys.contains(subfolderKey(currentSubj, it.name)) }
+                      .forEach { ch -> map[ch.name.trim().lowercase()] = ch to ch.name }
+                    customSubfolders.entries
+                      .firstOrNull { it.key.equals(currentSubj, ignoreCase = true) }
+                      ?.value.orEmpty()
+                      .filterNot { deletedSubKeys.contains(subfolderKey(currentSubj, it)) }
+                      .forEach { subName ->
+                        val k = subName.trim().lowercase()
+                        if (!map.containsKey(k)) map[k] = null to subName.trim()
+                      }
+                    activeNotes
+                      .filter { it.subject.equals(currentSubj, ignoreCase = true) && it.chapterName.isNotBlank() }
+                      .filterNot { deletedSubKeys.contains(subfolderKey(currentSubj, it.chapterName)) }
+                      .forEach { n ->
+                        val k = n.chapterName.trim().lowercase()
+                        if (!map.containsKey(k)) map[k] = null to n.chapterName.trim()
+                      }
+                    map.values.toList()
+                  }
+                  val subjectDirectNotes = remember(currentSubj, activeNotes) {
+                    activeNotes.filter {
+                      it.subject.equals(currentSubj, ignoreCase = true) && it.chapterName.isBlank()
+                    }
+                  }
+
+                  LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 88.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                  ) {
+                    item {
+                      Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                      ) {
+                        OutlinedButton(
+                          onClick = { showCreateSubfolderDialog = true },
+                          modifier = Modifier.weight(1f),
+                          shape = RoundedCornerShape(10.dp)
+                        ) {
+                          Icon(Icons.Default.CreateNewFolder, contentDescription = null, modifier = Modifier.size(16.dp))
+                          Spacer(modifier = Modifier.width(6.dp))
+                          Text("New Subfolder", fontSize = 12.sp)
+                        }
+                        Button(
+                          onClick = {
+                            editingNote = NoteEntity(
+                              subject = currentSubj,
+                              chapterName = "",
+                              chapterId = null
+                            )
+                          },
+                          modifier = Modifier.weight(1f),
+                          shape = RoundedCornerShape(10.dp)
+                        ) {
+                          Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                          Spacer(modifier = Modifier.width(6.dp))
+                          Text("Subject Note", fontSize = 12.sp)
+                        }
+                      }
+                    }
+
+                    item {
+                      Text(
+                        text = "Chapter Subfolders (${chapterSubfolders.size})",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                      )
+                    }
+
+                    items(chapterSubfolders, key = { (_, name) -> "sub_${currentSubj}_$name" }) { (neetChapter, chName) ->
+                      val chNotes = activeNotes.filter { n ->
+                        (neetChapter != null && n.chapterId == neetChapter.id) ||
+                          (n.subject.equals(currentSubj, ignoreCase = true) && n.chapterName.equals(chName, ignoreCase = true))
+                      }
+                      val mediaCount = chNotes.sumOf { it.getAttachments().size }
+
+                      Card(
+                        modifier = Modifier
+                          .fillMaxWidth()
+                          .testTag("chapter_subfolder_${chName.lowercase()}")
+                          .combinedClickable(
+                            onClick = {
+                              selectedChapterName = chName
+                              selectedChapterId = neetChapter?.id
+                            },
+                            onLongClick = {
+                              haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                              subfolderActionTarget = currentSubj to chName
+                            }
+                          ),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+                        border = BorderStroke(
+                          1.dp,
+                          if (chNotes.isNotEmpty()) subjColor.copy(alpha = 0.45f)
+                          else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                        )
+                      ) {
+                        Row(
+                          modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                          verticalAlignment = Alignment.CenterVertically
+                        ) {
+                          Box(
+                            modifier = Modifier
+                              .size(38.dp)
+                              .clip(RoundedCornerShape(10.dp))
+                              .background(subjColor.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center
+                          ) {
+                            Icon(
+                              imageVector = Icons.Default.FolderOpen,
+                              contentDescription = "$chName Subfolder",
+                              tint = subjColor,
+                              modifier = Modifier.size(20.dp)
+                            )
+                          }
+                          Spacer(modifier = Modifier.width(12.dp))
+                          Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                              text = chName,
+                              fontWeight = FontWeight.SemiBold,
+                              fontSize = 14.sp,
+                              maxLines = 2,
+                              overflow = TextOverflow.Ellipsis
+                            )
+                            Row(
+                              verticalAlignment = Alignment.CenterVertically,
+                              horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                              Text(
+                                text = "${chNotes.size} note${if (chNotes.size == 1) "" else "s"}" +
+                                  if (mediaCount > 0) " • $mediaCount files" else "",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                              )
+                              if (neetChapter != null) {
+                                Box(
+                                  modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(Color(0xFF10B981).copy(alpha = 0.14f))
+                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                                ) {
+                                  Text(
+                                    text = "NEET Sync",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF10B981)
+                                  )
+                                }
                               }
                             }
                           }
                         }
                       }
                     }
-                  }
 
-                  if (subjectDirectNotes.isNotEmpty()) {
-                    item {
-                      Spacer(modifier = Modifier.height(6.dp))
-                      Text(
-                        text = "$currentSubj General Notes (${subjectDirectNotes.size})",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                      )
-                    }
-                    items(subjectDirectNotes, key = { it.id }) { note ->
-                      NoteListCard(
-                        note = note,
-                        showFolderBadge = false,
-                        onOpen = { editingNote = note },
-                        onDelete = { viewModel.deleteNote(note) },
-                        onPreviewImage = { previewImageAttachment = it },
-                        onPreviewPdf = { previewPdfAttachment = it }
-                      )
-                    }
-                  }
-                }
-              } else {
-                // CHAPTER SUBFOLDER VIEW (synced with NEET chapter)
-                val currentSubj = selectedSubject!!
-                val currentChap = selectedChapterName!!
-                val linkedChapter = remember(allChapters, selectedChapterId, currentSubj, currentChap) {
-                  allChapters.find {
-                    (selectedChapterId != null && it.id == selectedChapterId) ||
-                      (it.subject.equals(currentSubj, ignoreCase = true) && it.name.equals(currentChap, ignoreCase = true))
-                  }
-                }
-                val chapterNotes = remember(allNotes, linkedChapter, currentSubj, currentChap) {
-                  allNotes.filter { n ->
-                    (linkedChapter != null && n.chapterId == linkedChapter.id) ||
-                      (n.subject.equals(currentSubj, ignoreCase = true) && n.chapterName.equals(currentChap, ignoreCase = true))
-                  }
-                }
-
-                LazyColumn(
-                  modifier = Modifier.fillMaxSize(),
-                  contentPadding = PaddingValues(bottom = 88.dp),
-                  verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                  item {
-                    Card(
-                      shape = RoundedCornerShape(12.dp),
-                      colors = CardDefaults.cardColors(containerColor = Color(0xFF10B981).copy(alpha = 0.10f)),
-                      border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.35f)),
-                      modifier = Modifier.fillMaxWidth()
-                    ) {
-                      Row(
-                        modifier = Modifier
-                          .fillMaxWidth()
-                          .padding(horizontal = 12.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                      ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                          Icon(
-                            imageVector = if (linkedChapter != null) Icons.Default.Sync else Icons.Default.FolderOpen,
-                            contentDescription = null,
-                            tint = Color(0xFF10B981),
-                            modifier = Modifier.size(18.dp)
-                          )
-                          Spacer(modifier = Modifier.width(8.dp))
-                          Text(
-                            text = if (linkedChapter != null) {
-                              "Synced with NEET › $currentSubj › $currentChap"
-                            } else {
-                              "$currentSubj › $currentChap"
-                            },
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                          )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Button(
-                          onClick = {
-                            editingNote = NoteEntity(
-                              title = "$currentChap Notes",
-                              subject = currentSubj,
-                              chapterName = currentChap,
-                              chapterId = linkedChapter?.id ?: selectedChapterId
-                            )
-                          },
-                          contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                          shape = RoundedCornerShape(8.dp),
-                          modifier = Modifier.testTag("btn_add_chapter_note")
-                        ) {
-                          Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
-                          Spacer(modifier = Modifier.width(4.dp))
-                          Text("Add Note", fontSize = 12.sp)
-                        }
+                    if (subjectDirectNotes.isNotEmpty()) {
+                      item {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                          text = "$currentSubj General Notes (${subjectDirectNotes.size})",
+                          style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                        )
+                      }
+                      items(subjectDirectNotes, key = { it.id }) { note ->
+                        NoteListCard(
+                          note = note,
+                          showFolderBadge = false,
+                          onOpen = { editingNote = note },
+                          onLongClick = { noteActionTarget = note },
+                          onDelete = { viewModel.deleteNote(note) },
+                          onPreviewImage = { previewImageAttachment = it },
+                          onPreviewPdf = { previewPdfAttachment = it }
+                        )
                       }
                     }
                   }
-
-                  if (chapterNotes.isEmpty()) {
-                    item {
-                      EmptyNotesCard(
-                        title = "No notes for $currentChap yet",
-                        subtitle = "Tap '+ Add Note' to write numbered/bullet points, attach images, or add PDFs. Changes automatically sync with NEET and Notes Hub!"
-                      )
+                } else {
+                  // CHAPTER SUBFOLDER VIEW (synced with NEET chapter)
+                  val currentSubj = selectedSubject!!
+                  val currentChap = selectedChapterName!!
+                  val linkedChapter = remember(allChapters, selectedChapterId, currentSubj, currentChap) {
+                    allChapters.find {
+                      (selectedChapterId != null && it.id == selectedChapterId) ||
+                        (it.subject.equals(currentSubj, ignoreCase = true) && it.name.equals(currentChap, ignoreCase = true))
                     }
-                  } else {
-                    items(chapterNotes, key = { it.id }) { note ->
-                      NoteListCard(
-                        note = note,
-                        showFolderBadge = false,
-                        expandedPreview = true,
-                        onOpen = { editingNote = note },
-                        onDelete = { viewModel.deleteNote(note) },
-                        onPreviewImage = { previewImageAttachment = it },
-                        onPreviewPdf = { previewPdfAttachment = it }
-                      )
+                  }
+                  val chapterNotes = remember(activeNotes, linkedChapter, currentSubj, currentChap) {
+                    activeNotes.filter { n ->
+                      (linkedChapter != null && n.chapterId == linkedChapter.id) ||
+                        (n.subject.equals(currentSubj, ignoreCase = true) && n.chapterName.equals(currentChap, ignoreCase = true))
+                    }
+                  }
+
+                  LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 88.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                  ) {
+                    item {
+                      Card(
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF10B981).copy(alpha = 0.10f)),
+                        border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                      ) {
+                        Row(
+                          modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                          horizontalArrangement = Arrangement.SpaceBetween,
+                          verticalAlignment = Alignment.CenterVertically
+                        ) {
+                          Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(
+                              imageVector = if (linkedChapter != null) Icons.Default.Sync else Icons.Default.FolderOpen,
+                              contentDescription = null,
+                              tint = Color(0xFF10B981),
+                              modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                              text = if (linkedChapter != null) {
+                                "Synced with NEET › $currentSubj › $currentChap"
+                              } else {
+                                "$currentSubj › $currentChap"
+                              },
+                              fontSize = 12.sp,
+                              fontWeight = FontWeight.SemiBold,
+                              color = MaterialTheme.colorScheme.onSurface
+                            )
+                          }
+                          Spacer(modifier = Modifier.width(8.dp))
+                          Button(
+                            onClick = {
+                              editingNote = NoteEntity(
+                                title = "$currentChap Notes",
+                                subject = currentSubj,
+                                chapterName = currentChap,
+                                chapterId = linkedChapter?.id ?: selectedChapterId
+                              )
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.testTag("btn_add_chapter_note")
+                          ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Add Note", fontSize = 12.sp)
+                          }
+                        }
+                      }
+                    }
+
+                    if (chapterNotes.isEmpty()) {
+                      item {
+                        EmptyNotesCard(
+                          title = "No notes for $currentChap yet",
+                          subtitle = "Tap '+ Add Note' to write numbered/bullet points, attach images, or add PDFs. Changes automatically sync with NEET and Notes Hub!"
+                        )
+                      }
+                    } else {
+                      items(chapterNotes, key = { it.id }) { note ->
+                        NoteListCard(
+                          note = note,
+                          showFolderBadge = false,
+                          expandedPreview = true,
+                          onOpen = { editingNote = note },
+                          onLongClick = { noteActionTarget = note },
+                          onDelete = { viewModel.deleteNote(note) },
+                          onPreviewImage = { previewImageAttachment = it },
+                          onPreviewPdf = { previewPdfAttachment = it }
+                        )
+                      }
                     }
                   }
                 }
@@ -792,6 +933,178 @@ fun FullScreenNotesHubDialog(
         }
       }
     }
+  }
+
+  subjectActionTarget?.let { subj ->
+    LongPressActionDialog(
+      title = subj,
+      subtitle = "Subject Folder",
+      onRename = {
+        subjectActionTarget = null
+        renamingSubject = subj
+      },
+      onMove = {
+        subjectActionTarget = null
+        movingSubject = subj
+      },
+      onDelete = {
+        subjectActionTarget = null
+        viewModel.deleteSubjectFolder(subj)
+        if (selectedSubject.equals(subj, ignoreCase = true)) {
+          selectedSubject = null
+          selectedChapterName = null
+          selectedChapterId = null
+        }
+      },
+      onDismiss = { subjectActionTarget = null }
+    )
+  }
+
+  subfolderActionTarget?.let { (subj, subName) ->
+    LongPressActionDialog(
+      title = subName,
+      subtitle = "Subfolder in $subj",
+      onRename = {
+        subfolderActionTarget = null
+        renamingSubfolder = subj to subName
+      },
+      onMove = {
+        subfolderActionTarget = null
+        movingSubfolder = subj to subName
+      },
+      onDelete = {
+        subfolderActionTarget = null
+        viewModel.deleteChapterSubfolder(subj, subName)
+        if (selectedSubject.equals(subj, ignoreCase = true) && selectedChapterName.equals(subName, ignoreCase = true)) {
+          selectedChapterName = null
+          selectedChapterId = null
+        }
+      },
+      onDismiss = { subfolderActionTarget = null }
+    )
+  }
+
+  noteActionTarget?.let { note ->
+    LongPressActionDialog(
+      title = note.title.ifBlank { "Untitled Note" },
+      subtitle = when {
+        note.subject.isBlank() -> "Normal Note"
+        note.chapterName.isBlank() -> note.subject
+        else -> "${note.subject} › ${note.chapterName}"
+      },
+      onRename = {
+        noteActionTarget = null
+        renamingNote = note
+      },
+      onMove = {
+        noteActionTarget = null
+        movingNote = note
+      },
+      onDelete = {
+        noteActionTarget = null
+        viewModel.softDeleteNote(note)
+      },
+      onDismiss = { noteActionTarget = null }
+    )
+  }
+
+  renamingSubject?.let { oldSubj ->
+    RenameItemDialog(
+      dialogTitle = "Rename Subject Folder",
+      label = "Subject Folder Name",
+      initialValue = oldSubj,
+      onConfirm = { newName ->
+        viewModel.renameSubjectFolder(oldSubj, newName)
+        if (selectedSubject.equals(oldSubj, ignoreCase = true)) {
+          selectedSubject = newName
+        }
+        renamingSubject = null
+      },
+      onDismiss = { renamingSubject = null }
+    )
+  }
+
+  movingSubject?.let { srcSubj ->
+    MoveToSubjectDialog(
+      title = "Move \"$srcSubj\" Into",
+      currentSubject = srcSubj,
+      availableSubjects = subjectsList,
+      onSelectSubject = { target ->
+        viewModel.moveSubjectFolder(srcSubj, target)
+        if (selectedSubject.equals(srcSubj, ignoreCase = true)) {
+          selectedSubject = target
+        }
+        movingSubject = null
+      },
+      onDismiss = { movingSubject = null }
+    )
+  }
+
+  renamingSubfolder?.let { (subj, oldSub) ->
+    RenameItemDialog(
+      dialogTitle = "Rename Subfolder",
+      label = "Subfolder Name",
+      initialValue = oldSub,
+      onConfirm = { newSub ->
+        viewModel.renameChapterSubfolder(subj, oldSub, newSub)
+        if (selectedSubject.equals(subj, ignoreCase = true) && selectedChapterName.equals(oldSub, ignoreCase = true)) {
+          selectedChapterName = newSub
+        }
+        renamingSubfolder = null
+      },
+      onDismiss = { renamingSubfolder = null }
+    )
+  }
+
+  movingSubfolder?.let { (subj, subName) ->
+    MoveToSubjectDialog(
+      title = "Move \"$subName\" To Subject",
+      currentSubject = subj,
+      availableSubjects = subjectsList,
+      onSelectSubject = { targetSubj ->
+        viewModel.moveChapterSubfolder(subj, subName, targetSubj)
+        if (selectedSubject.equals(subj, ignoreCase = true) && selectedChapterName.equals(subName, ignoreCase = true)) {
+          selectedSubject = targetSubj
+        }
+        movingSubfolder = null
+      },
+      onDismiss = { movingSubfolder = null }
+    )
+  }
+
+  renamingNote?.let { note ->
+    RenameItemDialog(
+      dialogTitle = "Rename Note",
+      label = "Note Title",
+      initialValue = note.title,
+      onConfirm = { newTitle ->
+        viewModel.saveNote(note.copy(title = newTitle, updatedAt = System.currentTimeMillis()))
+        renamingNote = null
+      },
+      onDismiss = { renamingNote = null }
+    )
+  }
+
+  movingNote?.let { note ->
+    FolderPickerDialog(
+      currentSubject = note.subject,
+      currentChapterName = note.chapterName,
+      allChapters = allChapters,
+      customSubjects = customSubjects,
+      customSubfolders = customSubfolders,
+      onSelect = { newSubj, newChapName, newChapId ->
+        viewModel.saveNote(
+          note.copy(
+            subject = newSubj,
+            chapterName = newChapName,
+            chapterId = newChapId,
+            updatedAt = System.currentTimeMillis()
+          )
+        )
+        movingNote = null
+      },
+      onDismiss = { movingNote = null }
+    )
   }
 
   if (showCreateSubjectDialog) {
@@ -884,7 +1197,8 @@ private fun NoteEditorScreen(
   allChapters: List<NeetChapter>,
   customSubjects: List<String>,
   customSubfolders: Map<String, List<String>>,
-  onSave: (NoteEntity) -> Unit,
+  onAutoSave: (NoteEntity, (Long) -> Unit) -> Unit,
+  onSaveAndExit: (NoteEntity) -> Unit,
   onDelete: (NoteEntity) -> Unit,
   onCancel: () -> Unit,
   onPreviewImage: (NoteAttachment) -> Unit,
@@ -893,8 +1207,9 @@ private fun NoteEditorScreen(
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
 
-  var title by remember(initialNote.id) { mutableStateOf(initialNote.title) }
-  var contentState by remember(initialNote.id) {
+  var currentNoteId by remember(initialNote.id, initialNote.createdAt) { mutableStateOf(initialNote.id) }
+  var title by remember(initialNote.id, initialNote.createdAt) { mutableStateOf(initialNote.title) }
+  var contentState by remember(initialNote.id, initialNote.createdAt) {
     mutableStateOf(
       TextFieldValue(
         text = initialNote.content,
@@ -902,11 +1217,62 @@ private fun NoteEditorScreen(
       )
     )
   }
-  var subject by remember(initialNote.id) { mutableStateOf(initialNote.subject) }
-  var chapterName by remember(initialNote.id) { mutableStateOf(initialNote.chapterName) }
-  var chapterId by remember(initialNote.id) { mutableStateOf(initialNote.chapterId) }
-  var attachments by remember(initialNote.id) { mutableStateOf(initialNote.getAttachments()) }
+  var subject by remember(initialNote.id, initialNote.createdAt) { mutableStateOf(initialNote.subject) }
+  var chapterName by remember(initialNote.id, initialNote.createdAt) { mutableStateOf(initialNote.chapterName) }
+  var chapterId by remember(initialNote.id, initialNote.createdAt) { mutableStateOf(initialNote.chapterId) }
+  var attachments by remember(initialNote.id, initialNote.createdAt) { mutableStateOf(initialNote.getAttachments()) }
   var showFolderPicker by remember { mutableStateOf(false) }
+
+  val initialSnapshot = remember(initialNote.id, initialNote.createdAt) {
+    Triple(
+      initialNote.title,
+      initialNote.content,
+      "${initialNote.subject}|${initialNote.chapterName}|${initialNote.chapterId}|${initialNote.attachmentsJson}"
+    )
+  }
+  var lastSavedSnapshot by remember(initialNote.id, initialNote.createdAt) { mutableStateOf(initialSnapshot) }
+  var autoSaveStatus by remember(initialNote.id, initialNote.createdAt) { mutableStateOf("") }
+
+  fun buildNoteDraft(): NoteEntity {
+    val resolvedTitle = title.trim().ifBlank {
+      chapterName.takeIf { it.isNotBlank() }?.let { "$it Notes" }
+        ?: contentState.text.lineSequence().firstOrNull { it.isNotBlank() }?.take(40)
+        ?: "Untitled Note"
+    }
+    return initialNote.copy(
+      id = currentNoteId,
+      title = resolvedTitle,
+      content = contentState.text,
+      subject = subject.trim(),
+      chapterName = chapterName.trim(),
+      chapterId = chapterId,
+      attachmentsJson = NoteEntity.serializeAttachments(attachments),
+      updatedAt = System.currentTimeMillis()
+    )
+  }
+
+  // Continuous debounced auto-save while typing without exiting the editor
+  LaunchedEffect(title, contentState.text, subject, chapterName, chapterId, attachments) {
+    val attachmentsJson = NoteEntity.serializeAttachments(attachments)
+    val currentSnapshot = Triple(
+      title,
+      contentState.text,
+      "${subject.trim()}|${chapterName.trim()}|$chapterId|$attachmentsJson"
+    )
+    val hasContent = title.isNotBlank() || contentState.text.isNotBlank() || attachments.isNotEmpty()
+    if ((currentNoteId > 0L || hasContent) && currentSnapshot != lastSavedSnapshot) {
+      autoSaveStatus = "Saving..."
+      kotlinx.coroutines.delay(500)
+      val draft = buildNoteDraft()
+      onAutoSave(draft) { assignedId ->
+        if (currentNoteId == 0L && assignedId > 0L) {
+          currentNoteId = assignedId
+        }
+        lastSavedSnapshot = currentSnapshot
+        autoSaveStatus = "Auto-saved"
+      }
+    }
+  }
 
   val imagePickerLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.PickVisualMedia()
@@ -944,23 +1310,8 @@ private fun NoteEditorScreen(
 
   val saveAndExit = {
     val hasContent = title.isNotBlank() || contentState.text.isNotBlank() || attachments.isNotEmpty()
-    if (hasContent || initialNote.id > 0) {
-      val resolvedTitle = title.trim().ifBlank {
-        chapterName.takeIf { it.isNotBlank() }?.let { "$it Notes" }
-          ?: contentState.text.lineSequence().firstOrNull { it.isNotBlank() }?.take(40)
-          ?: "Untitled Note"
-      }
-      onSave(
-        initialNote.copy(
-          title = resolvedTitle,
-          content = contentState.text,
-          subject = subject.trim(),
-          chapterName = chapterName.trim(),
-          chapterId = chapterId,
-          attachmentsJson = NoteEntity.serializeAttachments(attachments),
-          updatedAt = System.currentTimeMillis()
-        )
-      )
+    if (hasContent || currentNoteId > 0L) {
+      onSaveAndExit(buildNoteDraft())
     } else {
       onCancel()
     }
@@ -970,11 +1321,20 @@ private fun NoteEditorScreen(
     topBar = {
       CenterAlignedTopAppBar(
         title = {
-          Text(
-            text = if (initialNote.id > 0) "Edit Note" else "New Note",
-            fontWeight = FontWeight.Bold,
-            fontSize = 16.sp
-          )
+          Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+              text = if (currentNoteId > 0L) "Edit Note" else "New Note",
+              fontWeight = FontWeight.Bold,
+              fontSize = 16.sp
+            )
+            if (autoSaveStatus.isNotBlank()) {
+              Text(
+                text = autoSaveStatus,
+                fontSize = 10.sp,
+                color = if (autoSaveStatus == "Auto-saved") Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant
+              )
+            }
+          }
         },
         navigationIcon = {
           IconButton(onClick = saveAndExit, modifier = Modifier.testTag("note_editor_back_btn")) {
@@ -982,9 +1342,9 @@ private fun NoteEditorScreen(
           }
         },
         actions = {
-          if (initialNote.id > 0) {
+          if (currentNoteId > 0L) {
             IconButton(
-              onClick = { onDelete(initialNote) },
+              onClick = { onDelete(initialNote.copy(id = currentNoteId)) },
               modifier = Modifier.testTag("note_editor_delete_btn")
             ) {
               Icon(Icons.Default.Delete, contentDescription = "Delete Note", tint = MaterialTheme.colorScheme.error)
@@ -994,7 +1354,7 @@ private fun NoteEditorScreen(
             onClick = saveAndExit,
             modifier = Modifier.testTag("note_editor_save_btn")
           ) {
-            Text("Save", fontWeight = FontWeight.Bold)
+            Text("Done", fontWeight = FontWeight.Bold)
           }
         },
         colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent)
@@ -1338,16 +1698,19 @@ private fun FolderPickerDialog(
   )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun NoteListCard(
   note: NoteEntity,
   showFolderBadge: Boolean,
   expandedPreview: Boolean = false,
   onOpen: () -> Unit,
+  onLongClick: () -> Unit = {},
   onDelete: () -> Unit,
   onPreviewImage: (NoteAttachment) -> Unit,
   onPreviewPdf: (NoteAttachment) -> Unit
 ) {
+  val haptic = LocalHapticFeedback.current
   val attachments = remember(note.attachmentsJson) { note.getAttachments() }
   val images = attachments.filter { it.type == NoteEntity.TYPE_IMAGE }
   val pdfs = attachments.filter { it.type == NoteEntity.TYPE_PDF }
@@ -1359,7 +1722,13 @@ private fun NoteListCard(
     modifier = Modifier
       .fillMaxWidth()
       .testTag("note_card_${note.id}")
-      .clickable { onOpen() },
+      .combinedClickable(
+        onClick = onOpen,
+        onLongClick = {
+          haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+          onLongClick()
+        }
+      ),
     shape = RoundedCornerShape(14.dp),
     colors = CardDefaults.cardColors(containerColor = Color.Transparent),
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
@@ -1452,7 +1821,7 @@ private fun NoteListCard(
 }
 
 @Composable
-private fun EmptyNotesCard(title: String, subtitle: String) {
+internal fun EmptyNotesCard(title: String, subtitle: String) {
   Card(
     modifier = Modifier.fillMaxWidth(),
     shape = RoundedCornerShape(14.dp),
@@ -1512,7 +1881,7 @@ internal fun insertSerialNumberPrefix(state: TextFieldValue): TextFieldValue {
   val lineStart = text.lastIndexOf('\n', (cursor - 1).coerceAtLeast(0)).let { if (it == -1) 0 else it + 1 }
   val beforeLine = text.substring(0, lineStart).trimEnd('\n')
   val prevLine = beforeLine.substringAfterLast('\n')
-  val prevNumMatch = Regex("^\\s*(\\d+)\\.\\s+.*").find(prevLine)
+  val prevNumMatch = Regex("^\\s*(\\d+)[.)]\\s+.*").find(prevLine)
   val nextNum = (prevNumMatch?.groupValues?.get(1)?.toIntOrNull() ?: 0) + 1
   val currentLineBeforeCursor = text.substring(lineStart, cursor)
 
@@ -1521,7 +1890,7 @@ internal fun insertSerialNumberPrefix(state: TextFieldValue): TextFieldValue {
     val updated = text.substring(0, lineStart) + prefix + text.substring(lineStart)
     TextFieldValue(text = updated, selection = TextRange(lineStart + prefix.length))
   } else {
-    val currNumMatch = Regex("^\\s*(\\d+)\\.\\s+.*").find(currentLineBeforeCursor)
+    val currNumMatch = Regex("^\\s*(\\d+)[.)]\\s+.*").find(currentLineBeforeCursor)
     val nextAfterCurr = (currNumMatch?.groupValues?.get(1)?.toIntOrNull() ?: 0) + 1
     val prefix = "\n$nextAfterCurr. "
     val updated = text.substring(0, cursor) + prefix + text.substring(cursor)
@@ -1532,7 +1901,10 @@ internal fun insertSerialNumberPrefix(state: TextFieldValue): TextFieldValue {
 internal fun applySmartListContinuation(old: TextFieldValue, incoming: TextFieldValue): TextFieldValue {
   val oldText = old.text
   val newText = incoming.text
-  if (newText.length != oldText.length + 1) return incoming
+  val oldNewlines = oldText.count { it == '\n' }
+  val newNewlines = newText.count { it == '\n' }
+  if (newNewlines != oldNewlines + 1 || newText.length <= oldText.length) return incoming
+
   val cursor = incoming.selection.start
   if (cursor <= 0 || cursor > newText.length || newText[cursor - 1] != '\n') return incoming
 
@@ -1540,26 +1912,34 @@ internal fun applySmartListContinuation(old: TextFieldValue, incoming: TextField
   val prevLineStart = newText.lastIndexOf('\n', (prevLineEnd - 1).coerceAtLeast(0)).let { if (it == -1) 0 else it + 1 }
   val prevLine = newText.substring(prevLineStart, prevLineEnd)
 
-  if (prevLine == "• ") {
-    val stripped = newText.removeRange(prevLineStart, cursor)
-    return TextFieldValue(text = stripped, selection = TextRange(prevLineStart))
-  }
-  if (prevLine.startsWith("• ")) {
-    val insert = "• "
-    val updated = newText.substring(0, cursor) + insert + newText.substring(cursor)
-    return TextFieldValue(text = updated, selection = TextRange(cursor + insert.length))
+  val bulletMatch = Regex("^(\\s*)([•\\-*])\\s*(.*)$").find(prevLine)
+  if (bulletMatch != null) {
+    val indent = bulletMatch.groupValues[1]
+    val marker = bulletMatch.groupValues[2]
+    val body = bulletMatch.groupValues[3]
+    if (prevLine == "$indent$marker ") {
+      val stripped = newText.removeRange(prevLineStart, cursor)
+      return TextFieldValue(text = stripped, selection = TextRange(prevLineStart))
+    }
+    if (body.isNotEmpty() && (prevLine.startsWith("$indent$marker "))) {
+      val insert = "$indent$marker "
+      val updated = newText.substring(0, cursor) + insert + newText.substring(cursor)
+      return TextFieldValue(text = updated, selection = TextRange(cursor + insert.length))
+    }
   }
 
-  val emptyNum = Regex("^(\\d+)\\. $").find(prevLine)
+  val emptyNum = Regex("^(\\s*)(\\d+)([.)]) $").find(prevLine)
   if (emptyNum != null) {
     val stripped = newText.removeRange(prevLineStart, cursor)
     return TextFieldValue(text = stripped, selection = TextRange(prevLineStart))
   }
 
-  val numMatch = Regex("^(\\d+)\\.\\s+.+").find(prevLine)
+  val numMatch = Regex("^(\\s*)(\\d+)([.)])\\s+(.+)$").find(prevLine)
   if (numMatch != null) {
-    val nextNum = (numMatch.groupValues[1].toIntOrNull() ?: 0) + 1
-    val insert = "$nextNum. "
+    val indent = numMatch.groupValues[1]
+    val nextNum = (numMatch.groupValues[2].toIntOrNull() ?: 0) + 1
+    val delimiter = numMatch.groupValues[3]
+    val insert = "$indent$nextNum$delimiter "
     val updated = newText.substring(0, cursor) + insert + newText.substring(cursor)
     return TextFieldValue(text = updated, selection = TextRange(cursor + insert.length))
   }

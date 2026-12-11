@@ -11,18 +11,18 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
+import android.view.View
+import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import com.example.MainActivity
+import com.example.R
 
 class TimerForegroundService : Service() {
 
   private var wakeLock: PowerManager.WakeLock? = null
 
   override fun onBind(intent: Intent?): IBinder? = null
-
-  override fun onCreate() {
-    super.onCreate()
-  }
 
   private fun acquireWakeLock() {
     try {
@@ -41,60 +41,7 @@ class TimerForegroundService : Service() {
     } catch (_: Exception) {}
   }
 
-  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    val action = intent?.action
-
-    when (action) {
-      ACTION_STOP_SERVICE -> {
-        releaseWakeLock()
-        try {
-          stopForeground(STOP_FOREGROUND_REMOVE)
-        } catch (_: Exception) {}
-        stopSelf()
-        return START_NOT_STICKY
-      }
-      ACTION_PAUSE -> {
-        TimerManager.pauseTimer()
-        releaseWakeLock()
-        try {
-          stopForeground(STOP_FOREGROUND_REMOVE)
-        } catch (_: Exception) {}
-        stopSelf()
-        return START_NOT_STICKY
-      }
-      ACTION_RESUME -> {
-        TimerManager.resumeTimer()
-        return START_STICKY
-      }
-      ACTION_STOP -> {
-        TimerManager.stopTimer()
-        releaseWakeLock()
-        try {
-          stopForeground(STOP_FOREGROUND_REMOVE)
-        } catch (_: Exception) {}
-        stopSelf()
-        return START_NOT_STICKY
-      }
-    }
-
-    val isPaused = intent?.getBooleanExtra(EXTRA_IS_PAUSED, false) ?: false
-    if (isPaused) {
-      releaseWakeLock()
-      try {
-        stopForeground(STOP_FOREGROUND_REMOVE)
-      } catch (_: Exception) {}
-      stopSelf()
-      return START_NOT_STICKY
-    }
-
-    acquireWakeLock()
-    val taskName = intent?.getStringExtra(EXTRA_TASK_NAME) ?: "Study Task"
-    val baseStartEpoch = intent?.getLongExtra(EXTRA_BASE_START_EPOCH, System.currentTimeMillis()) ?: System.currentTimeMillis()
-    val elapsedSeconds = intent?.getLongExtra(EXTRA_ELAPSED_SECONDS, 0L) ?: 0L
-
-    createNotificationChannel(this)
-    val notification = buildNotification(this, taskName, baseStartEpoch, elapsedSeconds, isPaused)
-
+  private fun startForegroundCompat(notification: Notification) {
     try {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
         try {
@@ -132,8 +79,110 @@ class TimerForegroundService : Service() {
         startForeground(NOTIFICATION_ID, notification)
       } catch (_: Exception) {}
     }
+  }
+
+  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    val action = intent?.action
+    createNotificationChannel(this)
+
+    when (action) {
+      ACTION_STOP_SERVICE -> {
+        releaseWakeLock()
+        try {
+          stopForeground(STOP_FOREGROUND_REMOVE)
+        } catch (_: Exception) {}
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        manager?.cancel(NOTIFICATION_ID)
+        stopSelf()
+        return START_NOT_STICKY
+      }
+      ACTION_PAUSE -> {
+        TimerManager.pauseTimer(updateNotification = false)
+        releaseWakeLock()
+        val state = TimerManager.activeTimerState.value
+        val taskName = state.taskName.ifBlank { "Study Task" }
+        val elapsed = state.currentTotalSeconds
+        showDetachedPausedNotification(taskName, elapsed)
+        return START_NOT_STICKY
+      }
+      ACTION_SHOW_PAUSED -> {
+        releaseWakeLock()
+        val state = TimerManager.activeTimerState.value
+        val taskName = intent.getStringExtra(EXTRA_TASK_NAME)
+          ?: state.taskName.ifBlank { "Study Task" }
+        val elapsed = if (intent.hasExtra(EXTRA_ELAPSED_SECONDS)) {
+          intent.getLongExtra(EXTRA_ELAPSED_SECONDS, 0L)
+        } else {
+          state.currentTotalSeconds
+        }
+        showDetachedPausedNotification(taskName, elapsed)
+        return START_NOT_STICKY
+      }
+      ACTION_RESUME -> {
+        TimerManager.resumeTimer(triggerServiceStart = false)
+        val state = TimerManager.activeTimerState.value
+        val taskName = state.taskName.ifBlank { "Study Task" }
+        val baseStartEpoch = if (state.startEpochMs > 0L) {
+          state.startEpochMs
+        } else {
+          System.currentTimeMillis() - (state.currentTotalSeconds * 1000L)
+        }
+        acquireWakeLock()
+        val notification = buildNotification(
+          context = this,
+          taskName = taskName,
+          baseStartEpoch = baseStartEpoch,
+          elapsedSeconds = state.currentTotalSeconds,
+          isPaused = false
+        )
+        startForegroundCompat(notification)
+        return START_STICKY
+      }
+      ACTION_STOP -> {
+        TimerManager.stopTimer()
+        releaseWakeLock()
+        try {
+          stopForeground(STOP_FOREGROUND_REMOVE)
+        } catch (_: Exception) {}
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        manager?.cancel(NOTIFICATION_ID)
+        stopSelf()
+        return START_NOT_STICKY
+      }
+    }
+
+    val isPaused = intent?.getBooleanExtra(EXTRA_IS_PAUSED, false) ?: false
+    val taskName = intent?.getStringExtra(EXTRA_TASK_NAME)?.takeIf { it.isNotBlank() } ?: "Study Task"
+    val baseStartEpoch = intent?.getLongExtra(EXTRA_BASE_START_EPOCH, System.currentTimeMillis()) ?: System.currentTimeMillis()
+    val elapsedSeconds = intent?.getLongExtra(EXTRA_ELAPSED_SECONDS, 0L) ?: 0L
+
+    if (isPaused) {
+      releaseWakeLock()
+      showDetachedPausedNotification(taskName, elapsedSeconds)
+      return START_NOT_STICKY
+    }
+
+    acquireWakeLock()
+    val notification = buildNotification(this, taskName, baseStartEpoch, elapsedSeconds, isPaused = false)
+    startForegroundCompat(notification)
 
     return START_STICKY
+  }
+
+  private fun showDetachedPausedNotification(taskName: String, elapsedSeconds: Long) {
+    try {
+      stopForeground(STOP_FOREGROUND_DETACH)
+    } catch (_: Exception) {}
+    val notification = buildNotification(
+      context = this,
+      taskName = taskName,
+      baseStartEpoch = 0L,
+      elapsedSeconds = elapsedSeconds,
+      isPaused = true
+    )
+    val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+    manager?.notify(NOTIFICATION_ID, notification)
+    stopSelf()
   }
 
   override fun onDestroy() {
@@ -150,11 +199,12 @@ class TimerForegroundService : Service() {
   }
 
   companion object {
-    const val CHANNEL_ID = "habit_active_timer_channel"
+    const val CHANNEL_ID = "habit_active_timer_channel_v2"
     const val NOTIFICATION_ID = 2001
     const val ACTION_STOP_SERVICE = "com.example.ACTION_STOP_TIMER_SERVICE"
     const val ACTION_PAUSE = "com.example.ACTION_PAUSE_TIMER"
     const val ACTION_RESUME = "com.example.ACTION_RESUME_TIMER"
+    const val ACTION_SHOW_PAUSED = "com.example.ACTION_SHOW_PAUSED_TIMER"
     const val ACTION_STOP = "com.example.ACTION_STOP_TIMER"
 
     const val EXTRA_TASK_NAME = "extra_task_name"
@@ -167,7 +217,7 @@ class TimerForegroundService : Service() {
         val channel = NotificationChannel(
           CHANNEL_ID,
           "Live Tracking Timer",
-          NotificationManager.IMPORTANCE_LOW
+          NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
           description = "Displays live active task tracking with pause and stop controls"
           setShowBadge(false)
@@ -176,6 +226,60 @@ class TimerForegroundService : Service() {
         }
         val manager = context.getSystemService(NotificationManager::class.java)
         manager?.createNotificationChannel(channel)
+      }
+    }
+
+    private fun servicePendingIntent(
+      context: Context,
+      requestCode: Int,
+      action: String,
+      foreground: Boolean
+    ): PendingIntent {
+      val intent = Intent(context, TimerForegroundService::class.java).apply {
+        this.action = action
+      }
+      val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+      return if (foreground && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        PendingIntent.getForegroundService(context, requestCode, intent, flags)
+      } else {
+        PendingIntent.getService(context, requestCode, intent, flags)
+      }
+    }
+
+    private fun buildRemoteViews(
+      context: Context,
+      layoutResId: Int,
+      taskName: String,
+      elapsedSeconds: Long,
+      isPaused: Boolean,
+      togglePendingIntent: PendingIntent,
+      stopPendingIntent: PendingIntent?,
+      formatted: String
+    ): RemoteViews {
+      return RemoteViews(context.packageName, layoutResId).apply {
+        setTextViewText(R.id.notif_task_title, taskName)
+
+        if (isPaused) {
+          setViewVisibility(R.id.notif_chronometer, View.GONE)
+          setViewVisibility(R.id.notif_paused_time, View.VISIBLE)
+          setTextViewText(R.id.notif_paused_time, "$formatted • Paused")
+          setInt(R.id.notif_btn_toggle, "setBackgroundResource", R.drawable.notif_btn_resume_bg)
+          setImageViewResource(R.id.notif_btn_toggle_icon, R.drawable.ic_notif_play)
+          setTextViewText(R.id.notif_btn_toggle_text, "RESUME")
+        } else {
+          setViewVisibility(R.id.notif_paused_time, View.GONE)
+          setViewVisibility(R.id.notif_chronometer, View.VISIBLE)
+          val chronoBase = SystemClock.elapsedRealtime() - (elapsedSeconds * 1000L)
+          setChronometer(R.id.notif_chronometer, chronoBase, null, true)
+          setInt(R.id.notif_btn_toggle, "setBackgroundResource", R.drawable.notif_btn_pause_bg)
+          setImageViewResource(R.id.notif_btn_toggle_icon, R.drawable.ic_notif_pause)
+          setTextViewText(R.id.notif_btn_toggle_text, "PAUSE")
+        }
+
+        setOnClickPendingIntent(R.id.notif_btn_toggle, togglePendingIntent)
+        if (stopPendingIntent != null) {
+          setOnClickPendingIntent(R.id.notif_btn_stop, stopPendingIntent)
+        }
       }
     }
 
@@ -198,80 +302,53 @@ class TimerForegroundService : Service() {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
       )
 
-      // Pause or Resume Intent
-      val toggleAction = if (isPaused) {
-        val resumeIntent = Intent(context, TimerForegroundService::class.java).apply {
-          action = ACTION_RESUME
-        }
-        val resumePendingIntent = PendingIntent.getService(
-          context,
-          1,
-          resumeIntent,
-          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        NotificationCompat.Action.Builder(
-          android.R.drawable.ic_media_play,
-          "Resume",
-          resumePendingIntent
-        ).build()
+      val togglePendingIntent = if (isPaused) {
+        servicePendingIntent(context, 1, ACTION_RESUME, foreground = true)
       } else {
-        val pauseIntent = Intent(context, TimerForegroundService::class.java).apply {
-          action = ACTION_PAUSE
-        }
-        val pausePendingIntent = PendingIntent.getService(
-          context,
-          2,
-          pauseIntent,
-          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        NotificationCompat.Action.Builder(
-          android.R.drawable.ic_media_pause,
-          "Pause",
-          pausePendingIntent
-        ).build()
+        servicePendingIntent(context, 2, ACTION_PAUSE, foreground = false)
       }
+      val stopPendingIntent = servicePendingIntent(context, 3, ACTION_STOP, foreground = false)
 
-      // Stop Intent
-      val stopIntent = Intent(context, TimerForegroundService::class.java).apply {
-        action = ACTION_STOP
-      }
-      val stopPendingIntent = PendingIntent.getService(
-        context,
-        3,
-        stopIntent,
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+      val collapsedViews = buildRemoteViews(
+        context = context,
+        layoutResId = R.layout.notification_timer_collapsed,
+        taskName = taskName,
+        elapsedSeconds = elapsedSeconds,
+        isPaused = isPaused,
+        togglePendingIntent = togglePendingIntent,
+        stopPendingIntent = null,
+        formatted = formatted
       )
-      val stopAction = NotificationCompat.Action.Builder(
-        android.R.drawable.ic_menu_close_clear_cancel,
-        "Stop",
-        stopPendingIntent
-      ).build()
 
-      val title = if (isPaused) "⏸ $taskName (Paused)" else "⏱ $taskName"
-      val statusText = if (isPaused) {
-        "Paused at $formatted • Tap Resume"
-      } else {
-        "Live tracking session active • Tap to open"
-      }
+      val expandedViews = buildRemoteViews(
+        context = context,
+        layoutResId = R.layout.notification_timer_expanded,
+        taskName = taskName,
+        elapsedSeconds = elapsedSeconds,
+        isPaused = isPaused,
+        togglePendingIntent = togglePendingIntent,
+        stopPendingIntent = stopPendingIntent,
+        formatted = formatted
+      )
 
       val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-        .setSmallIcon(if (isPaused) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
-        .setContentTitle(title)
-        .setContentText(statusText)
-        .setSubText("Live Tracker")
+        .setSmallIcon(R.drawable.ic_timer_notification)
+        .setContentTitle(taskName)
+        .setContentText(if (isPaused) "$formatted • Paused" else formatted)
+        .setTicker("$taskName • $formatted")
         .setContentIntent(openPendingIntent)
+        .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+        .setCustomContentView(collapsedViews)
+        .setCustomBigContentView(expandedViews)
         .setOngoing(!isPaused)
+        .setAutoCancel(false)
         .setOnlyAlertOnce(true)
-        .setColor(0xFF3B82F6.toInt())
-        .setColorized(false) // Clean, translucent look that adapts to user theme
-        .setPriority(NotificationCompat.PRIORITY_LOW)
+        .setColor(if (isPaused) 0xFFF59E0B.toInt() else 0xFF3B82F6.toInt())
+        .setPriority(NotificationCompat.PRIORITY_DEFAULT)
         .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-        .addAction(toggleAction)
-        .addAction(stopAction)
 
-      // Use system chronometer when running so the Android OS natively ticks the live second count
-      // in the notification shade with zero CPU load and zero background battery drain!
+      // Use system chronometer when running so Android OS displays live ticking time in header & status bar
       if (!isPaused && baseStartEpoch > 0L) {
         builder.setUsesChronometer(true)
         builder.setWhen(baseStartEpoch)
@@ -292,11 +369,15 @@ class TimerForegroundService : Service() {
       isPaused: Boolean = false
     ) {
       try {
+        if (isPaused) {
+          showPausedNotification(context, taskName, elapsedSeconds)
+          return
+        }
         val intent = Intent(context, TimerForegroundService::class.java).apply {
           putExtra(EXTRA_TASK_NAME, taskName)
           putExtra(EXTRA_BASE_START_EPOCH, baseStartEpoch)
           putExtra(EXTRA_ELAPSED_SECONDS, elapsedSeconds)
-          putExtra(EXTRA_IS_PAUSED, isPaused)
+          putExtra(EXTRA_IS_PAUSED, false)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
           try {
@@ -306,6 +387,26 @@ class TimerForegroundService : Service() {
           }
         } else {
           context.startService(intent)
+        }
+      } catch (_: Exception) {}
+    }
+
+    fun showPausedNotification(
+      context: Context,
+      taskName: String,
+      elapsedSeconds: Long
+    ) {
+      try {
+        val intent = Intent(context, TimerForegroundService::class.java).apply {
+          action = ACTION_SHOW_PAUSED
+          putExtra(EXTRA_TASK_NAME, taskName)
+          putExtra(EXTRA_ELAPSED_SECONDS, elapsedSeconds)
+        }
+        try {
+          context.startService(intent)
+        } catch (_: Exception) {
+          // If service isn't running or background restricted, post dismissible notification directly
+          updateNotificationDirect(context, taskName, 0L, elapsedSeconds, isPaused = true)
         }
       } catch (_: Exception) {}
     }

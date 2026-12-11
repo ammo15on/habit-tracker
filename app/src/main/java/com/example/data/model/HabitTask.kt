@@ -20,7 +20,9 @@ data class HabitTask(
   val noteImageUri: String? = null,
   val reminderTime: String? = null, // Format: "HH:mm"
   val isArchived: Boolean = false,
-  val eventId: Long? = null
+  val eventId: Long? = null,
+  val isDeleted: Boolean = false,
+  val deletedAt: Long = 0L
 ) {
   fun isRepeatingOn(dayOfWeekIndex: Int): Boolean {
     return (repeatDaysMask and (1 shl dayOfWeekIndex)) != 0

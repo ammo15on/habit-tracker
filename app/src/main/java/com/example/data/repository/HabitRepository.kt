@@ -19,6 +19,7 @@ import kotlinx.coroutines.sync.withLock
 class HabitRepository(private val dao: HabitDao) {
 
   val allTasks: Flow<List<HabitTask>> = dao.getAllTasks()
+  val deletedTasks: Flow<List<HabitTask>> = dao.getDeletedTasks()
   val defaultTasks: Flow<List<HabitTask>> = dao.getDefaultTasks()
   val allTaskPresets: Flow<List<TaskPreset>> = dao.getAllTaskPresets()
   val allRatings: Flow<List<DayRating>> = dao.getAllRatings()
@@ -65,6 +66,14 @@ class HabitRepository(private val dao: HabitDao) {
 
   suspend fun deleteTaskById(taskId: Long) {
     dao.deleteTaskById(taskId)
+  }
+
+  suspend fun softDeleteTaskById(taskId: Long, deletedAt: Long = System.currentTimeMillis()) {
+    dao.softDeleteTaskById(taskId, deletedAt)
+  }
+
+  suspend fun recoverTaskById(taskId: Long) {
+    dao.recoverTaskById(taskId)
   }
 
   suspend fun updateTask(task: HabitTask) {
@@ -178,6 +187,8 @@ class HabitRepository(private val dao: HabitDao) {
   suspend fun deleteNeetChapterById(id: Long) = dao.deleteNeetChapterById(id)
 
   // Notes + Two-Way Chapter Sync
+  suspend fun getAllNotesSync(): List<NoteEntity> = dao.getAllNotesSync()
+
   suspend fun saveNoteWithChapterSync(note: NoteEntity): Long {
     val now = System.currentTimeMillis()
     val linkedChapter = when {

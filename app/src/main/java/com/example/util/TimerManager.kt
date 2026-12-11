@@ -93,8 +93,8 @@ object TimerManager {
           runningTaskId.value = taskId
           isTimerRunning.value = false
 
-          // Ensure no background service or notification is running
-          TimerForegroundService.stop(context)
+          // Keep paused notification visible until dismissed by user
+          TimerForegroundService.updateNotificationDirect(context, taskName, 0L, accumulated, isPaused = true)
         }
       }
     } catch (_: Exception) {}
@@ -189,7 +189,7 @@ object TimerManager {
     startTickerLoop(taskId, taskName, date, baseStartEpoch)
   }
 
-  fun resumeTimer() {
+  fun resumeTimer(triggerServiceStart: Boolean = true) {
     var current = _timerState.value
     // If in-memory state was cleared, recover from prefs
     if (current.taskId == null) {
@@ -222,8 +222,10 @@ object TimerManager {
 
     persistState(taskId, taskName, date, true, baseStartEpoch, accumulated)
 
-    appContext?.let { ctx ->
-      TimerForegroundService.start(ctx, taskName, baseStartEpoch, accumulated, isPaused = false)
+    if (triggerServiceStart) {
+      appContext?.let { ctx ->
+        TimerForegroundService.start(ctx, taskName, baseStartEpoch, accumulated, isPaused = false)
+      }
     }
 
     playFeedbackSound()
@@ -255,7 +257,7 @@ object TimerManager {
     }
   }
 
-  fun pauseTimer() {
+  fun pauseTimer(updateNotification: Boolean = true) {
     flushTimer()
     var current = _timerState.value
     if (current.taskId == null) {
@@ -288,9 +290,10 @@ object TimerManager {
       }
     }
 
-    appContext?.let { ctx ->
-      // When paused, stop the background foreground service so no service or wakelock stays active
-      TimerForegroundService.stop(ctx)
+    if (updateNotification) {
+      appContext?.let { ctx ->
+        TimerForegroundService.showPausedNotification(ctx, taskName.ifBlank { "Study Task" }, accumulated)
+      }
     }
     playFeedbackSound()
   }

@@ -21,13 +21,16 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface HabitDao {
   // Tasks
-  @Query("SELECT * FROM habit_tasks WHERE isArchived = 0 ORDER BY id ASC")
+  @Query("SELECT * FROM habit_tasks WHERE isArchived = 0 AND isDeleted = 0 ORDER BY id ASC")
   fun getAllTasks(): Flow<List<HabitTask>>
 
-  @Query("SELECT * FROM habit_tasks WHERE isArchived = 0 ORDER BY id ASC")
+  @Query("SELECT * FROM habit_tasks WHERE isArchived = 0 AND isDeleted = 0 ORDER BY id ASC")
   fun getAllTasksDirect(): List<HabitTask>
 
-  @Query("SELECT * FROM habit_tasks WHERE isDefault = 1 AND isArchived = 0 ORDER BY id ASC")
+  @Query("SELECT * FROM habit_tasks WHERE isDeleted = 1 ORDER BY deletedAt DESC, id DESC")
+  fun getDeletedTasks(): Flow<List<HabitTask>>
+
+  @Query("SELECT * FROM habit_tasks WHERE isDefault = 1 AND isArchived = 0 AND isDeleted = 0 ORDER BY id ASC")
   fun getDefaultTasks(): Flow<List<HabitTask>>
 
   @Query("SELECT * FROM habit_tasks WHERE id = :id LIMIT 1")
@@ -38,6 +41,12 @@ interface HabitDao {
 
   @Update
   suspend fun updateTask(task: HabitTask)
+
+  @Query("UPDATE habit_tasks SET isDeleted = 1, deletedAt = :deletedAt WHERE id = :id")
+  suspend fun softDeleteTaskById(id: Long, deletedAt: Long)
+
+  @Query("UPDATE habit_tasks SET isDeleted = 0, deletedAt = 0 WHERE id = :id")
+  suspend fun recoverTaskById(id: Long)
 
   @Delete
   suspend fun deleteTask(task: HabitTask)
@@ -251,7 +260,7 @@ interface HabitDao {
   @Query("SELECT * FROM notes WHERE id = :id LIMIT 1")
   suspend fun getNoteById(id: Long): NoteEntity?
 
-  @Query("SELECT * FROM notes WHERE chapterId = :chapterId OR (LOWER(subject) = LOWER(:subject) AND LOWER(chapterName) = LOWER(:chapterName)) ORDER BY updatedAt DESC, id DESC")
+  @Query("SELECT * FROM notes WHERE isDeleted = 0 AND (chapterId = :chapterId OR (LOWER(subject) = LOWER(:subject) AND LOWER(chapterName) = LOWER(:chapterName))) ORDER BY updatedAt DESC, id DESC")
   suspend fun getNotesForChapterSync(chapterId: Long, subject: String, chapterName: String): List<NoteEntity>
 
   @Query("SELECT * FROM neet_chapters WHERE id = :id LIMIT 1")

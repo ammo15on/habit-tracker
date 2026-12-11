@@ -26,7 +26,9 @@ data class NoteEntity(
   val chapterId: Long? = null, // Links to NeetChapter.id for two-way sync
   val attachmentsJson: String = "[]",
   val createdAt: Long = System.currentTimeMillis(),
-  val updatedAt: Long = System.currentTimeMillis()
+  val updatedAt: Long = System.currentTimeMillis(),
+  val isDeleted: Boolean = false,
+  val deletedAt: Long = 0L
 ) {
   fun getAttachments(): List<NoteAttachment> {
     if (attachmentsJson.isBlank() || attachmentsJson == "[]") return emptyList()
