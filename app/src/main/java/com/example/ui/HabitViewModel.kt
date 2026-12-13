@@ -36,6 +36,8 @@ import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,7 +45,10 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
@@ -58,6 +63,7 @@ data class DayCompletedTaskItem(
 
 typealias CompletedDayTaskInfo = DayCompletedTaskItem
 
+@OptIn(FlowPreview::class)
 class HabitViewModel(
   private val repository: HabitRepository,
   private val themePreferences: ThemePreferences? = null,
@@ -157,6 +163,7 @@ class HabitViewModel(
     } else {
       _fallbackUiHex.value = hex
     }
+    com.example.util.TimerManager.refreshNotification()
   }
 
   fun setCustomUiHex(hex: String) = setCustomColorHex(hex)
@@ -323,7 +330,7 @@ class HabitViewModel(
   val allLogsState: StateFlow<List<HabitTaskLog>> = allLogs
 
   val allRatings: StateFlow<List<DayRating>> = repository.allRatings
-    .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
   val allNeetScores: StateFlow<List<NeetTestScore>> = repository.allNeetScores
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -341,7 +348,7 @@ class HabitViewModel(
   val allNeetTallyCounters: StateFlow<List<NeetTallyCounter>> = repository.allNeetTallyCounters
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
   val allNotes: StateFlow<List<NoteEntity>> = repository.allNotes
-    .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
   val allAiChats = repository.allAiChats
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -363,8 +370,8 @@ class HabitViewModel(
       com.example.util.TimerManager.init(it, repository)
     }
 
-    // Populate default NEET chapters (including Class 11 and Class 12), Tally counters, and Initial Presets
-    viewModelScope.launch {
+    // Populate default NEET chapters (including Class 11 and Class 12), Tally counters, and Initial Presets off main thread
+    viewModelScope.launch(Dispatchers.IO) {
       val existingPresets = repository.allTaskPresets.first()
       if (existingPresets.isEmpty()) {
         val initialPresets = TaskPreset.DEFAULT_PRESETS.map { TaskPreset(name = it) }
@@ -392,14 +399,18 @@ class HabitViewModel(
       notifyTasksWidgetUpdated()
     }
 
-    viewModelScope.launch {
-      repository.allNeetChapters.collect {
-        notifyNeetWidgetUpdated()
-      }
+    viewModelScope.launch(Dispatchers.Default) {
+      repository.allNeetChapters
+        .debounce(600L)
+        .collect {
+          notifyNeetWidgetUpdated()
+        }
     }
 
-    viewModelScope.launch {
+    viewModelScope.launch(Dispatchers.Default) {
       combine(repository.allTasks, repository.allLogs) { tasks, logs -> tasks.size to logs.count { it.isCompleted } }
+        .distinctUntilChanged()
+        .debounce(600L)
         .collect {
           notifyTasksWidgetUpdated()
         }
@@ -631,7 +642,11 @@ class HabitViewModel(
       val log = logsForDate[task.id]
       val isRunning = (timerState.isRunning && timerState.taskId == task.id && timerState.date == date)
       val dbSeconds = log?.timeSpentSeconds ?: 0L
-      val effectiveSeconds = com.example.util.TimerManager.getEffectiveTaskSeconds(task.id, date, dbSeconds)
+      val effectiveSeconds = if (timerState.taskId == task.id && timerState.date == date) {
+        timerState.elapsedSeconds
+      } else {
+        dbSeconds
+      }
       val isCompleted = log?.isCompleted ?: false
 
       TaskItemUiState(
@@ -647,7 +662,7 @@ class HabitViewModel(
       compareBy<TaskItemUiState> { it.isCompleted }
         .thenBy { it.task.id }
     )
-  }.stateIn(
+  }.flowOn(Dispatchers.Default).stateIn(
     scope = viewModelScope,
     started = SharingStarted.Eagerly,
     initialValue = emptyList()
@@ -689,20 +704,32 @@ class HabitViewModel(
   // Analytics tab selection (legacy compatibility)
   val selectedAnalyticsTab = MutableStateFlow(AnalyticsTab.DAY)
 
+  // Throttled timer state for multi-day analytics so 1s stopwatch ticks don't recompute 200+ days of history every second
+  private val analyticsTimerState = activeTimerState.distinctUntilChanged { old, new ->
+    old.taskId == new.taskId &&
+      old.isRunning == new.isRunning &&
+      old.date == new.date &&
+      (old.elapsedSeconds / 10L) == (new.elapsedSeconds / 10L)
+  }
+
   // Effective logs flow including live running session for today
   private val effectiveLogsFlow = combine(
     allLogsFlow,
-    activeTimerState,
+    analyticsTimerState,
     selectedDate
   ) { logs, timerState, curDate ->
     val mutable = logs.map { log ->
-      val effective = com.example.util.TimerManager.getEffectiveTaskSeconds(log.taskId, log.date, log.timeSpentSeconds)
+      val effective = if (timerState.taskId == log.taskId && timerState.date == log.date) {
+        timerState.elapsedSeconds
+      } else {
+        log.timeSpentSeconds
+      }
       if (effective != log.timeSpentSeconds) log.copy(timeSpentSeconds = effective) else log
     }.toMutableList()
 
     if (timerState.isRunning && timerState.taskId != null) {
       val runningId = timerState.taskId
-      val timerDate = timerState.date ?: curDate
+      val timerDate = timerState.date.ifBlank { curDate }
       val exists = mutable.any { it.taskId == runningId && it.date == timerDate }
       if (!exists) {
         mutable.add(
@@ -716,7 +743,7 @@ class HabitViewModel(
       }
     }
     mutable
-  }
+  }.flowOn(Dispatchers.Default)
 
   // Analytics: Days Summary (recent 30 days)
   val daysAnalytics: StateFlow<List<DaySummary>> = combine(
@@ -752,7 +779,7 @@ class HabitViewModel(
       cur = DateUtils.getPreviousDay(cur)
     }
     list
-  }.stateIn(
+  }.flowOn(Dispatchers.Default).stateIn(
     scope = viewModelScope,
     started = SharingStarted.WhileSubscribed(5000),
     initialValue = emptyList()
@@ -821,7 +848,7 @@ class HabitViewModel(
       }
     }
     weeksList
-  }.stateIn(
+  }.flowOn(Dispatchers.Default).stateIn(
     scope = viewModelScope,
     started = SharingStarted.WhileSubscribed(5000),
     initialValue = emptyList()
@@ -887,7 +914,7 @@ class HabitViewModel(
       cal.add(Calendar.MONTH, -1)
     }
     monthSummaries
-  }.stateIn(
+  }.flowOn(Dispatchers.Default).stateIn(
     scope = viewModelScope,
     started = SharingStarted.WhileSubscribed(5000),
     initialValue = emptyList()
@@ -911,7 +938,7 @@ class HabitViewModel(
         totalTargetMinutes = task.targetTimeMinutes
       )
     }.sortedByDescending { it.completionCount }
-  }.stateIn(
+  }.flowOn(Dispatchers.Default).stateIn(
     scope = viewModelScope,
     started = SharingStarted.WhileSubscribed(5000),
     initialValue = emptyList()
@@ -984,7 +1011,7 @@ class HabitViewModel(
         null
       }
     }
-  }.stateIn(
+  }.flowOn(Dispatchers.Default).stateIn(
     scope = viewModelScope,
     started = SharingStarted.WhileSubscribed(5000),
     initialValue = emptyList()
@@ -1027,7 +1054,7 @@ class HabitViewModel(
       SubjectTimeBreakdown("Zoology", zoologySecs, DateUtils.formatTime(zoologySecs), if (grandTotal > 0) (zoologySecs / denom) * 100f else 0f),
       SubjectTimeBreakdown("Habits & Tasks", habitsSecs, DateUtils.formatTime(habitsSecs), if (grandTotal > 0) (habitsSecs / denom) * 100f else 0f)
     )
-  }.stateIn(
+  }.flowOn(Dispatchers.Default).stateIn(
     scope = viewModelScope,
     started = SharingStarted.WhileSubscribed(5000),
     initialValue = emptyList()
@@ -1052,7 +1079,7 @@ class HabitViewModel(
         colorHex = category.colorHex
       )
     }
-  }.stateIn(
+  }.flowOn(Dispatchers.Default).stateIn(
     scope = viewModelScope,
     started = SharingStarted.WhileSubscribed(5000),
     initialValue = emptyList()
@@ -1093,7 +1120,7 @@ class HabitViewModel(
           timestamp = 0L // oldest to stay at the very bottom
         )
       }
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
       scope = viewModelScope,
       started = SharingStarted.WhileSubscribed(5000),
       initialValue = emptyList()
@@ -1168,7 +1195,7 @@ class HabitViewModel(
     } else {
       uniqueList.take(4)
     }
-  }.stateIn(
+  }.flowOn(Dispatchers.Default).stateIn(
     scope = viewModelScope,
     started = SharingStarted.WhileSubscribed(5000),
     initialValue = listOf(

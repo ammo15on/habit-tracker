@@ -121,14 +121,14 @@ fun TrackerScreen(
   var isCompletedExpanded by remember { mutableStateOf(false) }
   var showVoiceDialog by remember { mutableStateOf(false) }
 
-  val isToday = (selectedDate == DateUtils.today())
-  val prevDay = DateUtils.getPreviousDay(selectedDate)
-  val nextDay = DateUtils.getNextDay(selectedDate)
+  val isToday = remember(selectedDate) { selectedDate == DateUtils.today() }
+  val prevDay = remember(selectedDate) { DateUtils.getPreviousDay(selectedDate) }
+  val nextDay = remember(selectedDate) { DateUtils.getNextDay(selectedDate) }
 
-  val prevDayFormatted = DateUtils.formatShortDate(prevDay)
-  val nextDayFormatted = DateUtils.formatShortDate(nextDay)
-  val dayAbbr = DateUtils.formatDayOfWeekAbbr(selectedDate)
-  val fullDate = DateUtils.formatFullDate(selectedDate)
+  val prevDayFormatted = remember(prevDay) { DateUtils.formatShortDate(prevDay) }
+  val nextDayFormatted = remember(nextDay) { DateUtils.formatShortDate(nextDay) }
+  val dayAbbr = remember(selectedDate) { DateUtils.formatDayOfWeekAbbr(selectedDate) }
+  val fullDate = remember(selectedDate) { DateUtils.formatFullDate(selectedDate) }
 
   val activeTasks = remember(tasks) { tasks.filter { !it.isCompleted } }
   val completedTasks = remember(tasks) { tasks.filter { it.isCompleted } }

@@ -60,6 +60,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".util.TimerNotificationReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".widget.NeetProgressAppWidgetProvider"
             android:exported="true"
             android:label="NEET Tracker Progress">

@@ -51,13 +51,19 @@ import com.example.ui.screens.FullScreenNotesHubDialog
 import com.example.ui.screens.PlanScreen
 import com.example.ui.screens.TrackerScreen
 import com.example.ui.theme.MyApplicationTheme
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
-import androidx.compose.material3.DrawerValue
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 enum class MainNavigationTab(val title: String, val icon: ImageVector) {
@@ -109,16 +115,6 @@ class MainActivity : ComponentActivity() {
           modifier = Modifier.fillMaxSize(),
           color = MaterialTheme.colorScheme.background
         ) {
-          // Request POST_NOTIFICATIONS on Android 13+ for live tracking notifications
-          if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-            val permissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-              contract = androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
-            ) { _ -> }
-            LaunchedEffect(Unit) {
-              permissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-            }
-          }
-
           val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
           val coroutineScope = rememberCoroutineScope()
 
@@ -269,27 +265,61 @@ fun MainAppScaffold(
     },
     containerColor = Color.Transparent
   ) { padding ->
+    var composedTabs by remember { mutableStateOf(setOf(currentTab)) }
+    LaunchedEffect(currentTab) {
+      if (currentTab !in composedTabs) {
+        composedTabs = composedTabs + currentTab
+      }
+    }
+    LaunchedEffect(Unit) {
+      delay(160L)
+      composedTabs = composedTabs + MainNavigationTab.PLAN
+      delay(120L)
+      composedTabs = composedTabs + MainNavigationTab.DETAIL
+    }
+
     Box(
       modifier = Modifier
         .fillMaxSize()
         .padding(padding)
     ) {
-      when (currentTab) {
-        MainNavigationTab.TRACKER -> TrackerScreen(viewModel = viewModel)
-        MainNavigationTab.PLAN -> PlanScreen(
-          viewModel = viewModel,
-          onJumpToTask = { task ->
-            viewModel.setSelectedDate(task.date)
-            onTabSelected(MainNavigationTab.TRACKER)
+      MainNavigationTab.entries.forEach { tab ->
+        if (tab in composedTabs) {
+          val isSelected = currentTab == tab
+          Box(
+            modifier = Modifier
+              .fillMaxSize()
+              .zIndex(if (isSelected) 1f else 0f)
+              .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height) {
+                  if (isSelected) {
+                    placeable.placeRelative(0, 0)
+                  }
+                }
+              }
+              .focusProperties { canFocus = isSelected }
+              .then(if (!isSelected) Modifier.clearAndSetSemantics {} else Modifier)
+          ) {
+            when (tab) {
+              MainNavigationTab.TRACKER -> TrackerScreen(viewModel = viewModel)
+              MainNavigationTab.PLAN -> PlanScreen(
+                viewModel = viewModel,
+                onJumpToTask = { task ->
+                  viewModel.setSelectedDate(task.date)
+                  onTabSelected(MainNavigationTab.TRACKER)
+                }
+              )
+              MainNavigationTab.DETAIL -> DetailScreen(
+                viewModel = viewModel,
+                onNavigateToDate = { date ->
+                  viewModel.setSelectedDate(date)
+                  onTabSelected(MainNavigationTab.TRACKER)
+                }
+              )
+            }
           }
-        )
-        MainNavigationTab.DETAIL -> DetailScreen(
-          viewModel = viewModel,
-          onNavigateToDate = { date ->
-            viewModel.setSelectedDate(date)
-            onTabSelected(MainNavigationTab.TRACKER)
-          }
-        )
+        }
       }
     }
   }

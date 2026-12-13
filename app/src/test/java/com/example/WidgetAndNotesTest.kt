@@ -313,7 +313,9 @@ class WidgetAndNotesTest {
   }
 
   @Test
-  fun timerNotification_runningIsOngoingWithChronometer_pausedIsDismissibleWithoutBanner() {
+  fun timerNotification_runningIsOngoingWithChronometer_pausedIsDismissibleAndFollowsTheme() {
+    com.example.util.ThemePreferences(context).setCustomColorHex("#10B981")
+
     val runningNotif = TimerForegroundService.buildNotification(
       context = context,
       taskName = "Organic Chemistry",
@@ -324,6 +326,7 @@ class WidgetAndNotesTest {
     assertTrue((runningNotif.flags and Notification.FLAG_ONGOING_EVENT) != 0)
     assertTrue(runningNotif.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false))
     assertEquals("Organic Chemistry", runningNotif.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
+    assertEquals(android.graphics.Color.parseColor("#10B981"), runningNotif.color)
 
     val pausedNotif = TimerForegroundService.buildNotification(
       context = context,
@@ -333,8 +336,31 @@ class WidgetAndNotesTest {
       isPaused = true
     )
     assertTrue((pausedNotif.flags and Notification.FLAG_ONGOING_EVENT) == 0)
+    assertNotNull(pausedNotif.deleteIntent)
+    assertEquals(android.graphics.Color.parseColor("#10B981"), pausedNotif.color)
     val contentText = pausedNotif.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+    assertTrue(contentText.contains("05:00"))
     assertTrue(contentText.contains("Paused"))
     assertTrue(!contentText.contains("Live tracking session active", ignoreCase = true))
+
+    val collapsedInflated = pausedNotif.contentView.apply(context, FrameLayout(context))
+    assertEquals("05:00 • Paused", collapsedInflated.findViewById<TextView>(R.id.notif_paused_time).text.toString())
+    assertEquals("Resume", collapsedInflated.findViewById<TextView>(R.id.notif_btn_toggle_text).text.toString())
+    assertEquals("Stop", collapsedInflated.findViewById<TextView>(R.id.notif_btn_stop_text).text.toString())
+
+    val expandedInflated = pausedNotif.bigContentView.apply(context, FrameLayout(context))
+    assertEquals("05:00 • Paused", expandedInflated.findViewById<TextView>(R.id.notif_paused_time).text.toString())
+    assertEquals("Resume", expandedInflated.findViewById<TextView>(R.id.notif_btn_toggle_text).text.toString())
+    assertEquals("Stop", expandedInflated.findViewById<TextView>(R.id.notif_btn_stop_text).text.toString())
+  }
+
+  @Test
+  fun dateUtils_cachedFormatters_formatTimesAndDatesAccurately() {
+    assertEquals("00:00", DateUtils.formatTime(0L))
+    assertEquals("05:09", DateUtils.formatTime(309L))
+    assertEquals("01:02:03", DateUtils.formatTime(3723L))
+    assertEquals(0, DateUtils.getDayOfWeekIndex("2026-12-07")) // Monday
+    assertEquals("2026-12-08", DateUtils.getNextDay("2026-12-07"))
+    assertEquals("2026-12-06", DateUtils.getPreviousDay("2026-12-07"))
   }
 }

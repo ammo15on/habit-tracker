@@ -109,12 +109,13 @@ fun PlanScreen(
   var eventToEdit by remember { mutableStateOf<PlanEvent?>(null) }
   var viewArchivedOnly by remember { mutableStateOf(false) }
 
-  val today = DateUtils.today()
-  val activeTasks = plannedTasks.filter { !it.isArchived && it.date >= today }
-  val archivedTasks = plannedTasks.filter { it.isArchived && it.date >= today }
-
-  val displayedTasks = if (viewArchivedOnly) archivedTasks else activeTasks
-  val groupedTasks = displayedTasks.groupBy { it.date }.toSortedMap(compareBy { it })
+  val today = remember { DateUtils.today() }
+  val activeTasks = remember(plannedTasks, today) { plannedTasks.filter { !it.isArchived && it.date >= today } }
+  val archivedTasks = remember(plannedTasks, today) { plannedTasks.filter { it.isArchived && it.date >= today } }
+  val groupedTasks = remember(activeTasks, archivedTasks, viewArchivedOnly) {
+    val displayed = if (viewArchivedOnly) archivedTasks else activeTasks
+    displayed.groupBy { it.date }.toSortedMap(compareBy { it })
+  }
 
   // Days collapse/expand state: by default, all dates are expanded (true)
   val collapsedDays = remember { mutableStateMapOf<String, Boolean>() }

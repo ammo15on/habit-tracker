@@ -194,7 +194,10 @@ fun DetailScreen(
   // Sync viewModel.selectedDetailTab -> pagerState
   LaunchedEffect(selectedTab) {
     if (pagerState.currentPage != selectedTab.ordinal) {
-      pagerState.animateScrollToPage(selectedTab.ordinal)
+      pagerState.animateScrollToPage(
+        page = selectedTab.ordinal,
+        animationSpec = androidx.compose.animation.core.tween(durationMillis = 160)
+      )
     }
   }
 
@@ -271,7 +274,10 @@ fun DetailScreen(
                 viewModel.cycleTimelineMode()
               } else {
                 coroutineScope.launch {
-                  pagerState.animateScrollToPage(0)
+                  pagerState.animateScrollToPage(
+                    page = 0,
+                    animationSpec = androidx.compose.animation.core.tween(durationMillis = 160)
+                  )
                 }
               }
             },
@@ -302,7 +308,10 @@ fun DetailScreen(
             onClick = {
               haptic.performHapticFeedback(HapticFeedbackType.LongPress)
               coroutineScope.launch {
-                pagerState.animateScrollToPage(1)
+                pagerState.animateScrollToPage(
+                  page = 1,
+                  animationSpec = androidx.compose.animation.core.tween(durationMillis = 160)
+                )
               }
             },
             text = {
@@ -321,7 +330,10 @@ fun DetailScreen(
             onClick = {
               haptic.performHapticFeedback(HapticFeedbackType.LongPress)
               coroutineScope.launch {
-                pagerState.animateScrollToPage(2)
+                pagerState.animateScrollToPage(
+                  page = 2,
+                  animationSpec = androidx.compose.animation.core.tween(durationMillis = 160)
+                )
               }
             },
             text = {
@@ -342,6 +354,7 @@ fun DetailScreen(
     // Main Tab Content Area with Smooth Horizontal Pager Swiping across Tabs!
     HorizontalPager(
       state = pagerState,
+      beyondBoundsPageCount = 2,
       modifier = Modifier
         .fillMaxWidth()
         .weight(1f)
@@ -643,14 +656,29 @@ private fun AnalyticsSectionView(
   var selectedChatIds by remember { mutableStateOf(setOf<Long>()) }
 
   val totalChapters = chapters.size
-  val completedChapters = chapters.count { it.isCompleted }
+  val completedChapters = remember(chapters) { chapters.count { it.isCompleted } }
 
-  val bestRatingsCount = days.count { it.rating == RatingType.BEST }
-  val avgRatingsCount = days.count { it.rating == RatingType.AVERAGE }
-  val worstRatingsCount = days.count { it.rating == RatingType.WORST }
-  val ratedDaysCount = bestRatingsCount + avgRatingsCount + worstRatingsCount
-
-  val totalStudySeconds = days.sumOf { it.totalTimeSeconds }
+  val ratingStats = remember(days) {
+    var best = 0
+    var avg = 0
+    var worst = 0
+    var totalSecs = 0L
+    for (d in days) {
+      when (d.rating) {
+        RatingType.BEST -> best++
+        RatingType.AVERAGE -> avg++
+        RatingType.WORST -> worst++
+        null -> {}
+      }
+      totalSecs += d.totalTimeSeconds
+    }
+    Triple(Triple(best, avg, worst), best + avg + worst, totalSecs)
+  }
+  val bestRatingsCount = ratingStats.first.first
+  val avgRatingsCount = ratingStats.first.second
+  val worstRatingsCount = ratingStats.first.third
+  val ratedDaysCount = ratingStats.second
+  val totalStudySeconds = ratingStats.third
 
   Column(
     modifier = Modifier
@@ -712,14 +740,26 @@ private fun AnalyticsSectionView(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            listOf("Botany", "Zoology", "Physics", "Chemistry").forEach { subj ->
-              val subjChapters = chapters.filter { it.subject.equals(subj, ignoreCase = true) }
-              val subTotal = subjChapters.size
-              val subDone = subjChapters.count { it.isCompleted }
-              val subPyq = subjChapters.count { it.isPyqDone }
-              val subEx = subjChapters.count { it.isExerciseDone }
-              val subAr = subjChapters.count { it.isArDone }
-              val subNcert = subjChapters.count { it.ncertReadCount > 0 || it.isRevisionDone }
+            val subjectStats = remember(chapters) {
+              listOf("Botany", "Zoology", "Physics", "Chemistry").map { subj ->
+                val subjChapters = chapters.filter { it.subject.equals(subj, ignoreCase = true) }
+                val subTotal = subjChapters.size
+                val subDone = subjChapters.count { it.isCompleted }
+                val subPyq = subjChapters.count { it.isPyqDone }
+                val subEx = subjChapters.count { it.isExerciseDone }
+                val subAr = subjChapters.count { it.isArDone }
+                val subNcert = subjChapters.count { it.ncertReadCount > 0 || it.isRevisionDone }
+                listOf(subj, subTotal, subDone, subPyq, subEx, subAr, subNcert)
+              }
+            }
+            subjectStats.forEach { stat ->
+              val subj = stat[0] as String
+              val subTotal = stat[1] as Int
+              val subDone = stat[2] as Int
+              val subPyq = stat[3] as Int
+              val subEx = stat[4] as Int
+              val subAr = stat[5] as Int
+              val subNcert = stat[6] as Int
               val subProgress = if (subTotal > 0) subDone.toFloat() / subTotal else 0f
               val subPercent = if (subTotal > 0) (subDone * 100) / subTotal else 0
 

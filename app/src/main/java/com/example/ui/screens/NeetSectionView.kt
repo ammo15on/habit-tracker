@@ -154,7 +154,7 @@ fun NeetSectionView(
           Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.MenuBook, contentDescription = null, modifier = Modifier.size(15.dp))
             Spacer(modifier = Modifier.width(5.dp))
-            val completedCount = chapters.count { it.isCompleted }
+            val completedCount = remember(chapters) { chapters.count { it.isCompleted } }
             Text("Chapters ($completedCount/${chapters.size})", fontWeight = FontWeight.Bold, fontSize = 12.sp)
           }
         }
@@ -257,23 +257,28 @@ private fun NeetChaptersView(
   var selectedSubjectFilter by remember { mutableStateOf("All") }
   var selectedStatusFilter by remember { mutableStateOf("All") }
 
-  val totalCount = chapters.size
-  val completedCount = chapters.count { it.isCompleted }
-  val toCompleteCount = totalCount - completedCount
-  val pyqDoneCount = chapters.count { it.isPyqDone }
-
-  val filteredChapters = chapters.filter { chapter ->
-    val matchesSubject = (selectedSubjectFilter == "All" || chapter.subject.equals(selectedSubjectFilter, ignoreCase = true))
-    val matchesStatus = when (selectedStatusFilter) {
-      "To Complete" -> !chapter.isCompleted
-      "Completed" -> chapter.isCompleted
-      "NCERT Read" -> (chapter.ncertReadCount > 0 || chapter.isRevisionDone)
-      "PYQ Done" -> chapter.isPyqDone
-      "Exercise Done" -> chapter.isExerciseDone
-      "A&R Done" -> chapter.isArDone
-      else -> true
+  val filteredChapters = remember(chapters, selectedSubjectFilter, selectedStatusFilter) {
+    chapters.filter { chapter ->
+      val matchesSubject = (selectedSubjectFilter == "All" || chapter.subject.equals(selectedSubjectFilter, ignoreCase = true))
+      val matchesStatus = when (selectedStatusFilter) {
+        "To Complete" -> !chapter.isCompleted
+        "Completed" -> chapter.isCompleted
+        "NCERT Read" -> (chapter.ncertReadCount > 0 || chapter.isRevisionDone)
+        "PYQ Done" -> chapter.isPyqDone
+        "Exercise Done" -> chapter.isExerciseDone
+        "A&R Done" -> chapter.isArDone
+        else -> true
+      }
+      matchesSubject && matchesStatus
     }
-    matchesSubject && matchesStatus
+  }
+
+  val notesByChapterId = remember(allNotes) {
+    allNotes.filter { !it.isDeleted && it.chapterId != null }.groupBy { it.chapterId!! }
+  }
+  val notesBySubjectChapter = remember(allNotes) {
+    allNotes.filter { !it.isDeleted && it.subject.isNotBlank() && it.chapterName.isNotBlank() }
+      .groupBy { it.subject.trim().lowercase() to it.chapterName.trim().lowercase() }
   }
 
   LazyColumn(
@@ -399,11 +404,10 @@ private fun NeetChaptersView(
       }
     } else {
       items(filteredChapters, key = { it.id }) { chapter ->
-        val chapterNotes = remember(allNotes, chapter.id, chapter.subject, chapter.name) {
-          allNotes.filter { n ->
-            n.chapterId == chapter.id ||
-              (n.subject.equals(chapter.subject, ignoreCase = true) && n.chapterName.equals(chapter.name, ignoreCase = true))
-          }
+        val chapterNotes = remember(notesByChapterId, notesBySubjectChapter, chapter.id, chapter.subject, chapter.name) {
+          val byId = notesByChapterId[chapter.id].orEmpty()
+          val byName = notesBySubjectChapter[chapter.subject.trim().lowercase() to chapter.name.trim().lowercase()].orEmpty()
+          if (byId.isEmpty()) byName else if (byName.isEmpty()) byId else (byId + byName).distinctBy { it.id }
         }
         ChapterItemCard(
           chapter = chapter,

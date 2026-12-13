@@ -45,12 +45,29 @@ object TimerManager {
   private const val KEY_IS_RUNNING = "key_is_running"
   private const val KEY_START_EPOCH = "key_start_epoch"
   private const val KEY_ACCUMULATED_SECS = "key_accumulated_secs"
+  private const val KEY_PAUSED_NOTIF_DISMISSED = "key_paused_notif_dismissed"
+
+  @Volatile
+  private var initialized = false
+
+  fun ensureInitialized(context: Context, repository: HabitRepository? = null) {
+    if (!initialized || appContext == null) {
+      init(context, repository)
+    } else if (repository != null && repo == null) {
+      repo = repository
+    }
+  }
 
   fun init(context: Context, repository: HabitRepository? = null) {
+    val alreadyInitialized = initialized && appContext != null
     appContext = context.applicationContext
-    repo = repository ?: com.example.data.repository.HabitRepository(
-      com.example.data.db.AppDatabase.getDatabase(context).habitDao()
-    )
+    if (repository != null || repo == null) {
+      repo = repository ?: com.example.data.repository.HabitRepository(
+        com.example.data.db.AppDatabase.getDatabase(context).habitDao()
+      )
+    }
+    initialized = true
+    if (alreadyInitialized) return
 
     // Robustly restore active timer state to prevent any time loss upon app restart or process kill
     try {
@@ -62,6 +79,7 @@ object TimerManager {
         val isRunning = prefs.getBoolean(KEY_IS_RUNNING, false)
         val startEpoch = prefs.getLong(KEY_START_EPOCH, System.currentTimeMillis())
         val accumulated = prefs.getLong(KEY_ACCUMULATED_SECS, 0L)
+        val pausedDismissed = prefs.getBoolean(KEY_PAUSED_NOTIF_DISMISSED, false)
 
         if (isRunning) {
           val now = System.currentTimeMillis()
@@ -93,11 +111,54 @@ object TimerManager {
           runningTaskId.value = taskId
           isTimerRunning.value = false
 
-          // Keep paused notification visible until dismissed by user
-          TimerForegroundService.updateNotificationDirect(context, taskName, 0L, accumulated, isPaused = true)
+          // Keep paused notification visible unless user explicitly dismissed it
+          if (!pausedDismissed) {
+            TimerForegroundService.updateNotificationDirect(context, taskName, 0L, accumulated, isPaused = true)
+          }
         }
       }
     } catch (_: Exception) {}
+  }
+
+  fun markPausedNotificationDismissed(context: Context) {
+    try {
+      context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .edit()
+        .putBoolean(KEY_PAUSED_NOTIF_DISMISSED, true)
+        .apply()
+    } catch (_: Exception) {}
+  }
+
+  fun refreshNotification() {
+    val ctx = appContext ?: return
+    val current = _timerState.value
+    if (current.taskId == null) return
+    if (current.isRunning) {
+      val baseStart = if (current.startEpochMs > 0L) {
+        current.startEpochMs
+      } else {
+        System.currentTimeMillis() - (current.elapsedSeconds * 1000L)
+      }
+      TimerForegroundService.updateNotificationDirect(
+        context = ctx,
+        taskName = current.taskName.ifBlank { "Study Task" },
+        baseStartEpoch = baseStart,
+        elapsedSeconds = current.elapsedSeconds,
+        isPaused = false
+      )
+    } else {
+      val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      val pausedDismissed = prefs.getBoolean(KEY_PAUSED_NOTIF_DISMISSED, false)
+      if (!pausedDismissed) {
+        TimerForegroundService.updateNotificationDirect(
+          context = ctx,
+          taskName = current.taskName.ifBlank { "Study Task" },
+          baseStartEpoch = 0L,
+          elapsedSeconds = current.elapsedSeconds,
+          isPaused = true
+        )
+      }
+    }
   }
 
   private fun persistState(
@@ -106,7 +167,8 @@ object TimerManager {
     date: String,
     isRunning: Boolean,
     startEpochMs: Long,
-    elapsedSeconds: Long
+    elapsedSeconds: Long,
+    resetDismissedFlag: Boolean = false
   ) {
     try {
       appContext?.let { ctx ->
@@ -119,6 +181,9 @@ object TimerManager {
             putBoolean(KEY_IS_RUNNING, isRunning)
             putLong(KEY_START_EPOCH, startEpochMs)
             putLong(KEY_ACCUMULATED_SECS, elapsedSeconds)
+            if (resetDismissedFlag) {
+              putBoolean(KEY_PAUSED_NOTIF_DISMISSED, false)
+            }
           } else {
             clear()
           }
@@ -179,7 +244,7 @@ object TimerManager {
     runningTaskId.value = taskId
     isTimerRunning.value = true
 
-    persistState(taskId, taskName, date, true, baseStartEpoch, initialSeconds)
+    persistState(taskId, taskName, date, true, baseStartEpoch, initialSeconds, resetDismissedFlag = true)
 
     appContext?.let { ctx ->
       TimerForegroundService.start(ctx, taskName, baseStartEpoch, initialSeconds, isPaused = false)
@@ -220,7 +285,7 @@ object TimerManager {
     runningTaskId.value = taskId
     isTimerRunning.value = true
 
-    persistState(taskId, taskName, date, true, baseStartEpoch, accumulated)
+    persistState(taskId, taskName, date, true, baseStartEpoch, accumulated, resetDismissedFlag = true)
 
     if (triggerServiceStart) {
       appContext?.let { ctx ->
@@ -284,7 +349,7 @@ object TimerManager {
 
     // Retain taskId and accumulated time in SharedPreferences with isRunning = false!
     if (taskId != null) {
-      persistState(taskId, taskName, date, false, 0L, accumulated)
+      persistState(taskId, taskName, date, false, 0L, accumulated, resetDismissedFlag = true)
       scope.launch(Dispatchers.IO) {
         repo?.setTimeSpent(taskId, date, accumulated)
       }
