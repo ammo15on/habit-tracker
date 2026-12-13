@@ -283,43 +283,22 @@ fun MainAppScaffold(
         .fillMaxSize()
         .padding(padding)
     ) {
-      MainNavigationTab.entries.forEach { tab ->
-        if (tab in composedTabs) {
-          val isSelected = currentTab == tab
-          Box(
-            modifier = Modifier
-              .fillMaxSize()
-              .zIndex(if (isSelected) 1f else 0f)
-              .layout { measurable, constraints ->
-                val placeable = measurable.measure(constraints)
-                layout(placeable.width, placeable.height) {
-                  if (isSelected) {
-                    placeable.placeRelative(0, 0)
-                  }
-                }
-              }
-              .focusProperties { canFocus = isSelected }
-              .then(if (!isSelected) Modifier.clearAndSetSemantics {} else Modifier)
-          ) {
-            when (tab) {
-              MainNavigationTab.TRACKER -> TrackerScreen(viewModel = viewModel)
-              MainNavigationTab.PLAN -> PlanScreen(
-                viewModel = viewModel,
-                onJumpToTask = { task ->
-                  viewModel.setSelectedDate(task.date)
-                  onTabSelected(MainNavigationTab.TRACKER)
-                }
-              )
-              MainNavigationTab.DETAIL -> DetailScreen(
-                viewModel = viewModel,
-                onNavigateToDate = { date ->
-                  viewModel.setSelectedDate(date)
-                  onTabSelected(MainNavigationTab.TRACKER)
-                }
-              )
-            }
+      when (currentTab) {
+        MainNavigationTab.TRACKER -> TrackerScreen(viewModel = viewModel)
+        MainNavigationTab.PLAN -> PlanScreen(
+          viewModel = viewModel,
+          onJumpToTask = { task ->
+            viewModel.setSelectedDate(task.date)
+            onTabSelected(MainNavigationTab.TRACKER)
           }
-        }
+        )
+        MainNavigationTab.DETAIL -> DetailScreen(
+          viewModel = viewModel,
+          onNavigateToDate = { date ->
+            viewModel.setSelectedDate(date)
+            onTabSelected(MainNavigationTab.TRACKER)
+          }
+        )
       }
     }
   }
