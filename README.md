@@ -22,9 +22,9 @@ The compiled Android application packages are available directly in the reposito
 - **v5.4 Release**: [`apk/habit-tracker-v5.4.apk`](apk/habit-tracker-v5.4.apk)
 - **v5.3 Release**: [`apk/habit-tracker-v5.3.apk`](apk/habit-tracker-v5.3.apk)
 - **v5.1 Release**: [`apk/habit-tracker-v5.1.apk`](apk/habit-tracker-v5.1.apk)
-- **v5 Release**: [`apk/habit-tracker-v5.apk`](apk/habit-tracker.apk)
+- **v5 Release**: [`apk/habit-tracker-v5.apk`](apk/habit-tracker-v5.apk)
 - **v3 Release**: [`apk/habit-tracker-v3.apk`](apk/habit-tracker-v3.apk)
-- **v2 Release**: [`apk/habit-tracker-v2.apk`](apk/habit-tracker.apk)
+- **v2 Release**: [`apk/habit-tracker-v2.apk`](apk/habit-tracker-v2.apk)
 - **Universal Standard Link**: [`apk/habit-tracker.apk`](apk/habit-tracker.apk)
 - **Debug/Signed APK Output**: `app/build/outputs/apk/debug/app-debug.apk`
 - **Compatibility**: Android 7.0+ (API level 24+)
@@ -270,7 +270,8 @@ The compiled Android application packages are available directly in the reposito
 
 ```
 ├── apk/
-│   ├── habit-tracker-v7.5.apk    # Latest v7.5 APK release
+│   ├── habit-tracker-v7.6.apk    # Latest v7.6 APK release
+│   ├── habit-tracker-v7.5.apk    # Historical v7.5 APK
 │   ├── habit-tracker-v7.4.apk    # Historical v7.4 APK
 │   ├── habit-tracker-v7.3.apk    # Historical v7.3 APK
 │   ├── habit-tracker-v7.2.apk    # Historical v7.2 APK
