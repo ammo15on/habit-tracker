@@ -1,13 +1,14 @@
-# Habit & Study Tracker (Android) - v7.5
+# Habit & Study Tracker (Android) - v7.6
 
 A modern, offline-first Android application built with **Kotlin** and **Jetpack Compose (Material Design 3)** for daily habit tracking, NEET preparation schedules, interactive time tracking, syllabus completion, home screen widgets, progressive AI study coaching, robust voice assistant intent parsing, organized study notes with Recycle Bin, and productivity analytics.
 
 ---
 
-## 📱 Pre-Built APKs (v7.5 & Version History)
+## 📱 Pre-Built APKs (v7.6 & Version History)
 
 The compiled Android application packages are available directly in the repository, preserving all historical releases:
-- **v7.5 Latest Release (Notes Recycle Bin, Long-Press Actions, Auto-Save, PDF Zoom & Improved Timer Notification)**: [`apk/habit-tracker-v7.5.apk`](apk/habit-tracker-v7.5.apk)
+- **v7.6 Latest Release (Instant App Opening, Lag-Free Tabs, Stopwatch Notification & Themed Pills)**: [`apk/habit-tracker-v7.6.apk`](apk/habit-tracker-v7.6.apk)
+- **v7.5 Release**: [`apk/habit-tracker-v7.5.apk`](apk/habit-tracker-v7.5.apk)
 - **v7.4 Release**: [`apk/habit-tracker-v7.4.apk`](apk/habit-tracker-v7.4.apk)
 - **v7.3 Release**: [`apk/habit-tracker-v7.3.apk`](apk/habit-tracker-v7.3.apk)
 - **v7.2 Release**: [`apk/habit-tracker-v7.2.apk`](apk/habit-tracker-v7.2.apk)
@@ -21,31 +22,27 @@ The compiled Android application packages are available directly in the reposito
 - **v5.4 Release**: [`apk/habit-tracker-v5.4.apk`](apk/habit-tracker-v5.4.apk)
 - **v5.3 Release**: [`apk/habit-tracker-v5.3.apk`](apk/habit-tracker-v5.3.apk)
 - **v5.1 Release**: [`apk/habit-tracker-v5.1.apk`](apk/habit-tracker-v5.1.apk)
-- **v5 Release**: [`apk/habit-tracker-v5.apk`](apk/habit-tracker-v5.apk)
+- **v5 Release**: [`apk/habit-tracker-v5.apk`](apk/habit-tracker.apk)
 - **v3 Release**: [`apk/habit-tracker-v3.apk`](apk/habit-tracker-v3.apk)
-- **v2 Release**: [`apk/habit-tracker-v2.apk`](apk/habit-tracker-v2.apk)
+- **v2 Release**: [`apk/habit-tracker-v2.apk`](apk/habit-tracker.apk)
 - **Universal Standard Link**: [`apk/habit-tracker.apk`](apk/habit-tracker.apk)
 - **Debug/Signed APK Output**: `app/build/outputs/apk/debug/app-debug.apk`
 - **Compatibility**: Android 7.0+ (API level 24+)
 - **Architecture**: Universal APK
-- **Version**: `7.5` (Version Code 19)
+- **Version**: `7.6` (Version Code 20)
 
 ---
 
-## 🚀 Release v7.5 - Notes Long-Press Management, Recycle Bin, PDF Zoom, Auto-Save & Upgraded Timer Notification
+## 🚀 Release v7.6 - Instant App Opening, Lag-Free Tabs, Stopwatch Notification & Themed Pills
 
-### 1. Notes & Study Material Long-Press Actions + Recycle Bin
-- **Tap & Hold Management**: Long-press any Subject folder, Chapter subfolder, or Note to **Rename**, **Move** to another folder/subject, or **Delete** into the Recycle Bin.
-- **Unified Recycle Bin**: Dedicated **Recycle Bin** folder displays deleted notes, deleted habits/tasks, and deleted subfolders along with the exact date deleted, supporting multi-select checkboxes to **Recover** or **Permanently Delete**.
+### 1. Instant App Startup & Lag-Free Tab Switching
+- **Zero Main-Thread Work on Launch**: Database initializations and widget syncs offloaded entirely to `Dispatchers.IO`, eliminating cold-start jank.
+- **Warm Tab Compositions**: Tracker, Planner, and NEET & AI tabs stay securely mounted in memory with zero-overdraw placement for instant, lag-free switching.
 
-### 2. Continuous Auto-Save, Smart List Continuation & PDF Zoom
-- **Seamless Auto-Save**: Notes save continuously in the background while typing without leaving the editor or creating duplicates, with live status feedback.
-- **Smart Bullet & Serial Numbering**: Automatically continues bullet (`•`, `-`, `*`) and numbered (`1.`, `1)`) lists across paragraph breaks, and exits the list cleanly on an empty item.
-- **Pinch-to-Zoom PDF Reader**: Built-in PDF viewer supports multi-finger pinch zoom, panning while zoomed, and quick `− / 1.0x / +` zoom controls without blocking single-finger page scrolling.
-
-### 3. Upgraded Live Timer Notification
-- **Cleaner Layout & Larger Controls**: Removed the `"Live tracking session active • Tap to open"` subtitle text to provide an oversized Pause/Resume action button.
-- **Persistent Paused State & Live Status Bar Timer**: Displays live ticking chronometer time in the notification header and status bar while running, and keeps the paused notification visible until dismissed or resumed.
+### 2. Upgraded Stopwatch Notification & Themed Pill Controls
+- **Stopwatch Status & Chronometer**: Notification status bar and header display live ticking stopwatch time for running tasks and `"MM:SS • Paused"` summaries for paused tasks.
+- **Theme-Matched Modern Pills**: Resume/Pause and Stop action buttons rendered as sleek M3 rounded pills dynamically tinted to match the user's custom accent theme.
+- **Reliable Persistence & Dismissal**: Paused notifications remain visible until explicitly dismissed or resumed, powered by robust broadcast receivers.
 
 ---
 
