@@ -260,7 +260,7 @@ private fun HamburgerMainMenuScreen(
                 .padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
               Text(
-                "v7.0",
+                "v7.7",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary

@@ -1,13 +1,14 @@
-# Habit & Study Tracker (Android) - v7.6 (Updated)
+# Habit & Study Tracker (Android) - v7.7
 
 A modern, offline-first Android application built with **Kotlin** and **Jetpack Compose (Material Design 3)** for daily habit tracking, NEET preparation schedules, interactive time tracking, syllabus completion, home screen widgets, progressive AI study coaching, robust voice assistant intent parsing, organized study notes with Recycle Bin, and productivity analytics.
 
 ---
 
-## 📱 Pre-Built APKs (v7.6 & Version History)
+## 📱 Pre-Built APKs (v7.7 & Version History)
 
 The compiled Android application packages are available directly in the repository, preserving all historical releases:
-- **v7.6 Latest Release (Unified Timeline, Month Selector, Inline Headers, Floating Nav & Performance Polish)**: [`apk/habit-tracker-v7.6.apk`](apk/habit-tracker-v7.6.apk)
+- **v7.7 Latest Release (Unified Timeline, Month Selector, Inline Headers, Floating Nav & Task Sync)**: [`apk/habit-tracker-v7.7.apk`](apk/habit-tracker-v7.7.apk)
+- **v7.6 Release (Instant App Opening, Lag-Free Tabs, Stopwatch Notification & Themed Pills)**: [`apk/habit-tracker-v7.6.apk`](apk/habit-tracker-v7.6.apk)
 - **v7.5 Release**: [`apk/habit-tracker-v7.5.apk`](apk/habit-tracker-v7.5.apk)
 - **v7.4 Release**: [`apk/habit-tracker-v7.4.apk`](apk/habit-tracker-v7.4.apk)
 - **v7.3 Release**: [`apk/habit-tracker-v7.3.apk`](apk/habit-tracker-v7.3.apk)
@@ -26,14 +27,16 @@ The compiled Android application packages are available directly in the reposito
 - **v3 Release**: [`apk/habit-tracker-v3.apk`](apk/habit-tracker-v3.apk)
 - **v2 Release**: [`apk/habit-tracker-v2.apk`](apk/habit-tracker-v2.apk)
 - **Universal Standard Link**: [`apk/habit-tracker.apk`](apk/habit-tracker.apk)
-- **Latest Compiled Debug APK Output**: `app/build/outputs/apk/debug/app-debug.apk`
+- **Debug/Signed APK Output**: `app/build/outputs/apk/debug/app-debug.apk`
 - **Compatibility**: Android 7.0+ (API level 24+)
 - **Architecture**: Universal APK
-- **Version**: `7.6` (Version Code 20)
+- **Version**: `7.7` (Version Code 21)
 
 ---
 
-## 🚀 Latest Updates (Built on Stable v7.5 Baseline)
+## 🚀 Release v7.7 - Unified Timeline, Month Selector, Inline Headers & Task Sync
+
+Built on the stable **v7.5** baseline with updated **v7.7** version badge in Settings & Hub:
 
 ### 1. Unified Timeline View & Month Selector
 - **Single Streamlined Timeline**: Removed Day/Week cycling mode toggles from the Timeline tab in favor of a unified scrollable overview.
@@ -51,14 +54,10 @@ The compiled Android application packages are available directly in the reposito
 ### 3. Bidirectional Task Synchronization
 - **Tracker ↔ Planner Sync**: Expanded `updateTask` and added `updatePlannedTask` in `HabitViewModel` to sync task updates (title, target date/time, notes, starred status) between Tracker and Planner views alongside existing completion and deletion sync.
 
-### 4. Instant App Startup & Lag-Free Navigation
+### 4. Performance & Stopwatch Notifications
 - **Off-Main-Thread Analytics & Data**: Derived timeline, week, month, and full-year calculations run on `Dispatchers.Default` with `StateFlow` caching (`SharingStarted.WhileSubscribed`).
 - **Warm Tab Compositions**: Tracker, Planner, and NEET & AI tabs stay mounted cleanly in memory for fast, responsive switching.
-
-### 5. Upgraded Stopwatch Notification & Themed Pill Controls
-- **Stopwatch Status & Chronometer**: Notification status bar and header display live ticking stopwatch time for running tasks and `"MM:SS • Paused"` summaries for paused tasks.
-- **Theme-Matched Modern Pills**: Resume/Pause and Stop action buttons rendered as sleek M3 rounded pills dynamically tinted to match the user's custom accent theme.
-- **Reliable Persistence & Dismissal**: Paused notifications remain visible until explicitly dismissed or resumed, powered by robust broadcast receivers.
+- **Stopwatch Status & Themed Pills**: Notification bar shows live stopwatch time or paused state with theme-matched pill controls that persist until dismissed or resumed.
 
 ---
 
@@ -286,7 +285,8 @@ The compiled Android application packages are available directly in the reposito
 
 ```
 ├── apk/
-│   ├── habit-tracker-v7.6.apk    # Latest v7.6 APK release
+│   ├── habit-tracker-v7.7.apk    # Latest v7.7 APK release
+│   ├── habit-tracker-v7.6.apk    # Historical v7.6 APK
 │   ├── habit-tracker-v7.5.apk    # Historical v7.5 APK
 │   ├── habit-tracker-v7.4.apk    # Historical v7.4 APK
 │   ├── habit-tracker-v7.3.apk    # Historical v7.3 APK
