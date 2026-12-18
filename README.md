@@ -1,4 +1,4 @@
-# Habit & Study Tracker (Android) - v7.6
+# Habit & Study Tracker (Android) - v7.6 (Updated)
 
 A modern, offline-first Android application built with **Kotlin** and **Jetpack Compose (Material Design 3)** for daily habit tracking, NEET preparation schedules, interactive time tracking, syllabus completion, home screen widgets, progressive AI study coaching, robust voice assistant intent parsing, organized study notes with Recycle Bin, and productivity analytics.
 
@@ -7,7 +7,7 @@ A modern, offline-first Android application built with **Kotlin** and **Jetpack 
 ## 📱 Pre-Built APKs (v7.6 & Version History)
 
 The compiled Android application packages are available directly in the repository, preserving all historical releases:
-- **v7.6 Latest Release (Instant App Opening, Lag-Free Tabs, Stopwatch Notification & Themed Pills)**: [`apk/habit-tracker-v7.6.apk`](apk/habit-tracker-v7.6.apk)
+- **v7.6 Latest Release (Unified Timeline, Month Selector, Inline Headers, Floating Nav & Performance Polish)**: [`apk/habit-tracker-v7.6.apk`](apk/habit-tracker-v7.6.apk)
 - **v7.5 Release**: [`apk/habit-tracker-v7.5.apk`](apk/habit-tracker-v7.5.apk)
 - **v7.4 Release**: [`apk/habit-tracker-v7.4.apk`](apk/habit-tracker-v7.4.apk)
 - **v7.3 Release**: [`apk/habit-tracker-v7.3.apk`](apk/habit-tracker-v7.3.apk)
@@ -26,20 +26,36 @@ The compiled Android application packages are available directly in the reposito
 - **v3 Release**: [`apk/habit-tracker-v3.apk`](apk/habit-tracker-v3.apk)
 - **v2 Release**: [`apk/habit-tracker-v2.apk`](apk/habit-tracker-v2.apk)
 - **Universal Standard Link**: [`apk/habit-tracker.apk`](apk/habit-tracker.apk)
-- **Debug/Signed APK Output**: `app/build/outputs/apk/debug/app-debug.apk`
+- **Latest Compiled Debug APK Output**: `app/build/outputs/apk/debug/app-debug.apk`
 - **Compatibility**: Android 7.0+ (API level 24+)
 - **Architecture**: Universal APK
 - **Version**: `7.6` (Version Code 20)
 
 ---
 
-## 🚀 Release v7.6 - Instant App Opening, Lag-Free Tabs, Stopwatch Notification & Themed Pills
+## 🚀 Latest Updates (Built on Stable v7.5 Baseline)
 
-### 1. Instant App Startup & Lag-Free Tab Switching
-- **Zero Main-Thread Work on Launch**: Database initializations and widget syncs offloaded entirely to `Dispatchers.IO`, eliminating cold-start jank.
-- **Warm Tab Compositions**: Tracker, Planner, and NEET & AI tabs stay securely mounted in memory with zero-overdraw placement for instant, lag-free switching.
+### 1. Unified Timeline View & Month Selector
+- **Single Streamlined Timeline**: Removed Day/Week cycling mode toggles from the Timeline tab in favor of a unified scrollable overview.
+- **Top-to-Bottom Summary Layout**:
+  - **Current Week** card showing total active time and daily status on top.
+  - **Current Month** calendar grid card below it.
+  - **Current Year Overview** card below the current month displaying total active time and emoji rating counts (Best, Average, Worst) calculated across all 365/366 days of the year (`DateUtils.getDaysInCurrentYear` & `yearDaysAnalytics`).
+  - **Interactive Month Selector**: Replaced the full-year grid with filter chips to select and view any available month's calendar box, inspect tasks for any day, and jump directly to that date in the Tracker.
 
-### 2. Upgraded Stopwatch Notification & Themed Pill Controls
+### 2. Compact Inline Headers & Floating Bottom Navigation
+- **Floating Bottom Navigation Bar**: Removed the solid background container behind the bottom navigation bar so Tracker, Plan, and NEET & AI sit transparently above the wallpaper with proper system bar insets.
+- **Same-Line Tracker Header**: Placed the previous day, total time, and next day controls inline on the same row as the hamburger menu button.
+- **Same-Line Detail Tabs Header**: Placed the Timeline, NEET, and Analytics tabs inline on the same row right beside the hamburger menu button.
+
+### 3. Bidirectional Task Synchronization
+- **Tracker ↔ Planner Sync**: Expanded `updateTask` and added `updatePlannedTask` in `HabitViewModel` to sync task updates (title, target date/time, notes, starred status) between Tracker and Planner views alongside existing completion and deletion sync.
+
+### 4. Instant App Startup & Lag-Free Navigation
+- **Off-Main-Thread Analytics & Data**: Derived timeline, week, month, and full-year calculations run on `Dispatchers.Default` with `StateFlow` caching (`SharingStarted.WhileSubscribed`).
+- **Warm Tab Compositions**: Tracker, Planner, and NEET & AI tabs stay mounted cleanly in memory for fast, responsive switching.
+
+### 5. Upgraded Stopwatch Notification & Themed Pill Controls
 - **Stopwatch Status & Chronometer**: Notification status bar and header display live ticking stopwatch time for running tasks and `"MM:SS • Paused"` summaries for paused tasks.
 - **Theme-Matched Modern Pills**: Resume/Pause and Stop action buttons rendered as sleek M3 rounded pills dynamically tinted to match the user's custom accent theme.
 - **Reliable Persistence & Dismissal**: Paused notifications remain visible until explicitly dismissed or resumed, powered by robust broadcast receivers.
