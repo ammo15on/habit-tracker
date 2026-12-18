@@ -223,4 +223,21 @@ object DateUtils {
       0L
     }
   }
+
+  fun getDaysInCurrentYear(year: Int): List<String> {
+    val sdf = isoDateFormat.get()!!
+    val cal = reusableCalendar.get()!!
+    cal.timeInMillis = System.currentTimeMillis()
+    cal.set(Calendar.YEAR, year)
+    cal.set(Calendar.MONTH, Calendar.JANUARY)
+    cal.set(Calendar.DAY_OF_MONTH, 1)
+
+    val maxDays = cal.getActualMaximum(Calendar.DAY_OF_YEAR)
+    val list = ArrayList<String>(maxDays)
+    for (i in 1..maxDays) {
+      cal.set(Calendar.DAY_OF_YEAR, i)
+      list.add(sdf.format(cal.time))
+    }
+    return list
+  }
 }

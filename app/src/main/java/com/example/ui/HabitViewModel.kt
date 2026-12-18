@@ -785,6 +785,41 @@ class HabitViewModel(
     initialValue = emptyList()
   )
 
+  // Analytics: Full Current Year Days Summary (all 365/366 days for current year)
+  val yearDaysAnalytics: StateFlow<List<DaySummary>> = combine(
+    allRatingsFlow,
+    effectiveLogsFlow,
+    allTasksFlow
+  ) { ratings, logs, tasks ->
+    val ratingsMap = ratings.associateBy { it.date }
+    val logsMap = logs.groupBy { it.date }
+    val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+    val yearDays = DateUtils.getDaysInCurrentYear(currentYear)
+
+    yearDays.map { dayDate ->
+      val dayRatings = ratingsMap[dayDate]?.ratingType
+      val dayLogs = logsMap[dayDate] ?: emptyList()
+      val dayOfWeekIdx = DateUtils.getDayOfWeekIndex(dayDate)
+      val scheduledTasks = tasks.filter { it.isScheduledFor(dayDate, dayOfWeekIdx) }
+      val totalTime = dayLogs.sumOf { it.timeSpentSeconds }
+      val completedCount = dayLogs.count { it.isCompleted }
+
+      DaySummary(
+        date = dayDate,
+        dayOfWeekAbbr = DateUtils.formatDayOfWeekAbbr(dayDate),
+        dayOfWeekIndex = dayOfWeekIdx,
+        rating = dayRatings,
+        totalTimeSeconds = totalTime,
+        completedTasksCount = completedCount,
+        totalTasksCount = scheduledTasks.size
+      )
+    }
+  }.flowOn(Dispatchers.Default).stateIn(
+    scope = viewModelScope,
+    started = SharingStarted.WhileSubscribed(5000),
+    initialValue = emptyList()
+  )
+
   // Analytics: Weeks Summary (current week + previous 5 weeks)
   val weeksAnalytics: StateFlow<List<WeekSummary>> = combine(
     allRatingsFlow,
@@ -1494,6 +1529,37 @@ class HabitViewModel(
         } else {
           AlarmScheduler.cancelAlarm(appContext, task.id)
         }
+      }
+      if (task.targetDate != null) {
+        val plans = repository.allPlannedTasks.first()
+        val matchedPlan = plans.find { it.date == task.targetDate && (it.title.equals(task.name, ignoreCase = true) || it.id == task.id) }
+        if (matchedPlan != null) {
+          repository.updatePlannedTask(matchedPlan.copy(title = task.name, targetTimeMinutes = task.targetTimeMinutes, isStarred = task.isStarred, notes = task.noteText))
+        } else {
+          repository.insertPlannedTask(
+            PlannedTask(
+              title = task.name,
+              date = task.targetDate,
+              targetTimeMinutes = task.targetTimeMinutes,
+              notes = task.noteText,
+              isStarred = task.isStarred,
+              isCompleted = false
+            )
+          )
+        }
+      }
+    }
+  }
+
+  fun updatePlannedTask(task: PlannedTask) {
+    viewModelScope.launch {
+      repository.updatePlannedTask(task)
+      val allTasks = allTasksFlow.first()
+      val matched = allTasks.find {
+        it.name.equals(task.title.trim(), ignoreCase = true) || it.targetDate == task.date
+      }
+      if (matched != null) {
+        repository.updateTask(matched.copy(name = task.title.trim(), targetDate = task.date, targetTimeMinutes = task.targetTimeMinutes, isStarred = task.isStarred, noteText = task.notes))
       }
     }
   }

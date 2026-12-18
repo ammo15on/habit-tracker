@@ -225,29 +225,31 @@ fun TrackerScreen(
                       modifier = Modifier.size(24.dp)
                     )
                   }
-                }
 
-                Spacer(modifier = Modifier.height(2.dp))
+                  Spacer(modifier = Modifier.width(6.dp))
 
-                DayNavigationHeader(
-                  selectedDate = selectedDate,
-                  prevDayText = prevDayFormatted,
-                  nextDayText = nextDayFormatted,
-                  totalTimeSeconds = totalTimeSeconds,
-                  isToday = isToday,
-                  onPreviousClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    viewModel.goToPreviousDay()
-                  },
-                  onNextClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    viewModel.goToNextDay()
-                  },
-                  onTodayClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    viewModel.goToToday()
+                  Box(modifier = Modifier.weight(1f)) {
+                    DayNavigationHeader(
+                      selectedDate = selectedDate,
+                      prevDayText = prevDayFormatted,
+                      nextDayText = nextDayFormatted,
+                      totalTimeSeconds = totalTimeSeconds,
+                      isToday = isToday,
+                      onPreviousClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        viewModel.goToPreviousDay()
+                      },
+                      onNextClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        viewModel.goToNextDay()
+                      },
+                      onTodayClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        viewModel.goToToday()
+                      }
+                    )
                   }
-                )
+                }
               }
             }
           }

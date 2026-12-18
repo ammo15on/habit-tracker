@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Locale
 
 import androidx.compose.animation.AnimatedContent
@@ -151,6 +152,7 @@ fun DetailScreen(
   val weeksAnalytics by viewModel.weeksAnalytics.collectAsStateWithLifecycle()
   val monthsAnalytics by viewModel.monthsAnalytics.collectAsStateWithLifecycle()
   val daysAnalytics by viewModel.daysAnalytics.collectAsStateWithLifecycle()
+  val yearDaysAnalytics by viewModel.yearDaysAnalytics.collectAsStateWithLifecycle()
   val tallyAnalytics by viewModel.taskTallyAnalytics.collectAsStateWithLifecycle()
   val neetScores by viewModel.allNeetScores.collectAsStateWithLifecycle()
   val neetChapters by viewModel.allNeetChapters.collectAsStateWithLifecycle()
@@ -226,7 +228,7 @@ fun DetailScreen(
       Column(modifier = Modifier.fillMaxWidth()) {
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Top Header: Hamburger on top left corner (clean, no halo)
+        // Top Header: Hamburger and 3 Main Tabs in the same line
         Row(
           modifier = Modifier
             .fillMaxWidth()
@@ -250,101 +252,93 @@ fun DetailScreen(
               modifier = Modifier.size(24.dp)
             )
           }
-        }
 
-        Spacer(modifier = Modifier.height(6.dp))
+          Spacer(modifier = Modifier.width(6.dp))
 
-        // 3 Main Tabs: Timeline (Cycles Day/Week/Month on tab click), NEET, Analytics
-        TabRow(
-          selectedTabIndex = pagerState.currentPage,
-          modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .testTag("detail_tab_row"),
-          containerColor = Color.Transparent,
-          divider = {}
-        ) {
-          // 1. Timeline Tab
-          Tab(
-            selected = pagerState.currentPage == 0,
-            onClick = {
-              haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-              if (pagerState.currentPage == 0) {
-                // Already on timeline -> cycle to next mode smoothly!
-                viewModel.cycleTimelineMode()
-              } else {
+          TabRow(
+            selectedTabIndex = pagerState.currentPage,
+            modifier = Modifier
+              .weight(1f)
+              .clip(RoundedCornerShape(12.dp))
+              .testTag("detail_tab_row"),
+            containerColor = Color.Transparent,
+            divider = {}
+          ) {
+            // 1. Timeline Tab
+            Tab(
+              selected = pagerState.currentPage == 0,
+              onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                if (pagerState.currentPage != 0) {
+                  coroutineScope.launch {
+                    pagerState.animateScrollToPage(
+                      page = 0,
+                      animationSpec = androidx.compose.animation.core.tween(durationMillis = 160)
+                    )
+                  }
+                }
+              },
+              text = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                  Icon(
+                    imageVector = Icons.Default.CalendarMonth,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                  )
+                  Spacer(modifier = Modifier.width(4.dp))
+                  Text(
+                    text = "Timeline",
+                    fontWeight = if (pagerState.currentPage == 0) FontWeight.Bold else FontWeight.Normal
+                  )
+                }
+              },
+              modifier = Modifier.testTag("tab_timeline")
+            )
+
+            // 2. NEET Tab
+            Tab(
+              selected = pagerState.currentPage == 1,
+              onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 coroutineScope.launch {
                   pagerState.animateScrollToPage(
-                    page = 0,
+                    page = 1,
                     animationSpec = androidx.compose.animation.core.tween(durationMillis = 160)
                   )
                 }
-              }
-            },
-            text = {
-              Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                  imageVector = when (timelineMode) {
-                    TimelineCycleMode.DAY -> Icons.Default.DateRange
-                    TimelineCycleMode.WEEK -> Icons.Default.ViewWeek
-                    TimelineCycleMode.MONTH -> Icons.Default.CalendarMonth
-                  },
-                  contentDescription = null,
-                  modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                  text = "Timeline (${timelineMode.label})",
-                  fontWeight = if (pagerState.currentPage == 0) FontWeight.Bold else FontWeight.Normal
-                )
-              }
-            },
-            modifier = Modifier.testTag("tab_timeline")
-          )
+              },
+              text = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                  Icon(Icons.Default.School, contentDescription = null, modifier = Modifier.size(16.dp))
+                  Spacer(modifier = Modifier.width(4.dp))
+                  Text("NEET", fontWeight = if (pagerState.currentPage == 1) FontWeight.Bold else FontWeight.Normal)
+                }
+              },
+              modifier = Modifier.testTag("tab_neet")
+            )
 
-          // 2. NEET Tab
-          Tab(
-            selected = pagerState.currentPage == 1,
-            onClick = {
-              haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-              coroutineScope.launch {
-                pagerState.animateScrollToPage(
-                  page = 1,
-                  animationSpec = androidx.compose.animation.core.tween(durationMillis = 160)
-                )
-              }
-            },
-            text = {
-              Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.School, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("NEET", fontWeight = if (pagerState.currentPage == 1) FontWeight.Bold else FontWeight.Normal)
-              }
-            },
-            modifier = Modifier.testTag("tab_neet")
-          )
-
-          // 3. Analytics Tab
-          Tab(
-            selected = pagerState.currentPage == 2,
-            onClick = {
-              haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-              coroutineScope.launch {
-                pagerState.animateScrollToPage(
-                  page = 2,
-                  animationSpec = androidx.compose.animation.core.tween(durationMillis = 160)
-                )
-              }
-            },
-            text = {
-              Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Insights, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Analytics", fontWeight = if (pagerState.currentPage == 2) FontWeight.Bold else FontWeight.Normal)
-              }
-            },
-            modifier = Modifier.testTag("tab_analytics")
-          )
+            // 3. Analytics Tab
+            Tab(
+              selected = pagerState.currentPage == 2,
+              onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                coroutineScope.launch {
+                  pagerState.animateScrollToPage(
+                    page = 2,
+                    animationSpec = androidx.compose.animation.core.tween(durationMillis = 160)
+                  )
+                }
+              },
+              text = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                  Icon(Icons.Default.Insights, contentDescription = null, modifier = Modifier.size(16.dp))
+                  Spacer(modifier = Modifier.width(4.dp))
+                  Text("Analytics", fontWeight = if (pagerState.currentPage == 2) FontWeight.Bold else FontWeight.Normal)
+                }
+              },
+              modifier = Modifier.testTag("tab_analytics")
+            )
+          }
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -362,8 +356,7 @@ fun DetailScreen(
       when (page) {
         0 -> {
           TimelineSectionView(
-            mode = timelineMode,
-            days = daysAnalytics,
+            days = yearDaysAnalytics,
             weeks = weeksAnalytics,
             months = monthsAnalytics,
             onDayClick = { date ->
@@ -592,37 +585,147 @@ fun DetailScreen(
 }
 
 // -------------------------------------------------------------
-// TIMELINE SECTION VIEW (Cycling strictly via Timeline tab click)
+// TIMELINE SECTION VIEW (Unified clean dashboard with month selector)
 // -------------------------------------------------------------
 @Composable
 private fun TimelineSectionView(
-  mode: TimelineCycleMode,
   days: List<DaySummary>,
   weeks: List<WeekSummary>,
   months: List<MonthSummary>,
   onDayClick: (String) -> Unit
 ) {
-  Column(modifier = Modifier.fillMaxSize()) {
-    // Smooth animated transition between Day, Week, Month
-    AnimatedContent(
-      targetState = mode,
-      transitionSpec = {
-        (fadeIn() + slideInHorizontally { width -> width / 4 }) togetherWith
-          (fadeOut() + slideOutHorizontally { width -> -width / 4 })
-      },
-      label = "TimelineCycleTransition",
-      modifier = Modifier.fillMaxSize()
-    ) { targetMode ->
-      when (targetMode) {
-        TimelineCycleMode.DAY -> {
-          DaysAnalyticsView(days = days, onDayClick = onDayClick)
+  var selectedMonthIndex by remember(months) { mutableStateOf(0) }
+
+  LazyColumn(
+    modifier = Modifier.fillMaxSize(),
+    contentPadding = PaddingValues(bottom = 80.dp),
+    verticalArrangement = Arrangement.spacedBy(16.dp)
+  ) {
+    // 1. Current Week Total Time & Overview on Top
+    val currentWeek = weeks.firstOrNull()
+    if (currentWeek != null) {
+      item(key = "current_week_card") {
+        WeekSummaryCard(week = currentWeek, onDayClick = onDayClick)
+      }
+    }
+
+    // 2. Current Month Box as it is
+    val currentMonth = months.firstOrNull()
+    if (currentMonth != null) {
+      item(key = "current_month_card") {
+        MonthSummaryCard(month = currentMonth, onDayClick = onDayClick)
+      }
+    }
+
+    // 3. Below current month: Current Year Total Time and Emoji Overview
+    item(key = "current_year_overview_card") {
+      val yearBest = days.count { it.rating == RatingType.BEST }
+      val yearAvg = days.count { it.rating == RatingType.AVERAGE }
+      val yearWorst = days.count { it.rating == RatingType.WORST }
+      val yearTotalSecs = days.sumOf { it.totalTimeSeconds }
+
+      Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+      ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Column {
+              Text(
+                text = "Current Year Overview (${Calendar.getInstance().get(Calendar.YEAR)})",
+                style = MaterialTheme.typography.titleMedium.copy(
+                  fontWeight = FontWeight.Bold,
+                  fontSize = 17.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurface
+              )
+              Spacer(modifier = Modifier.height(2.dp))
+              Text(
+                text = "Total Active Time: ${DateUtils.formatTime(yearTotalSecs)}",
+                style = MaterialTheme.typography.labelSmall.copy(
+                  fontFamily = FontFamily.Monospace,
+                  color = MaterialTheme.colorScheme.primary
+                )
+              )
+            }
+            Icon(
+              imageVector = Icons.Default.CalendarMonth,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(24.dp)
+            )
+          }
+
+          Spacer(modifier = Modifier.height(12.dp))
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            RatingCountEmojiChip(
+              emoji = "😊",
+              label = "Best",
+              count = yearBest,
+              modifier = Modifier.weight(1f)
+            )
+            RatingCountEmojiChip(
+              emoji = "😐",
+              label = "Average",
+              count = yearAvg,
+              modifier = Modifier.weight(1f)
+            )
+            RatingCountEmojiChip(
+              emoji = "😞",
+              label = "Worst",
+              count = yearWorst,
+              modifier = Modifier.weight(1f)
+            )
+          }
         }
-        TimelineCycleMode.WEEK -> {
-          WeeksAnalyticsView(weeks = weeks, onDayClick = onDayClick)
+      }
+    }
+
+    // 4. Month Selector & Selected Month View
+    if (months.isNotEmpty()) {
+      item(key = "month_selector_section") {
+        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text(
+            text = "Select Month to View",
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface
+          )
+
+          LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            items(months.indices.toList()) { index ->
+              val m = months[index]
+              val isSelected = index == selectedMonthIndex
+              FilterChip(
+                selected = isSelected,
+                onClick = { selectedMonthIndex = index },
+                label = { Text(m.monthLabel) },
+                colors = FilterChipDefaults.filterChipColors(
+                  selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
+                  selectedLabelColor = MaterialTheme.colorScheme.primary
+                )
+              )
+            }
+          }
         }
-        TimelineCycleMode.MONTH -> {
-          MonthsAnalyticsView(months = months, onDayClick = onDayClick)
-        }
+      }
+
+      val selectedMonth = months.getOrNull(selectedMonthIndex) ?: months.first()
+      item(key = "selected_month_card") {
+        MonthSummaryCard(month = selectedMonth, onDayClick = onDayClick)
       }
     }
   }

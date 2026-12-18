@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -209,56 +210,43 @@ fun MainAppScaffold(
         enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
         exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
       ) {
-        val navBgColor = Color(0xFF131722).copy(alpha = currentUiOpacity.coerceIn(0.15f, 0.98f))
-        val navBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(
-          alpha = (currentUiOpacity * 0.45f).coerceIn(0.10f, 0.55f)
-        )
-
-        Surface(
+        NavigationBar(
+          containerColor = Color.Transparent,
+          tonalElevation = 0.dp,
           modifier = Modifier
             .padding(horizontal = 16.dp, vertical = 8.dp)
-            .testTag("bottom_nav_bar"),
-          shape = RoundedCornerShape(24.dp),
-          color = navBgColor,
-          tonalElevation = (4 * currentUiOpacity).dp,
-          shadowElevation = (6 * currentUiOpacity).dp,
-          border = androidx.compose.foundation.BorderStroke(1.dp, navBorderColor)
+            .navigationBarsPadding()
+            .testTag("bottom_nav_bar")
         ) {
-          NavigationBar(
-            containerColor = Color.Transparent,
-            tonalElevation = 0.dp,
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-          ) {
-            MainNavigationTab.entries.forEach { tab ->
-              val isSelected = currentTab == tab
-              NavigationBarItem(
-                selected = isSelected,
-                onClick = {
-                  viewModel.setBarsVisible(true)
-                  onTabSelected(tab)
-                },
-                icon = {
-                  Icon(
-                    tab.icon,
-                    contentDescription = tab.title
-                  )
-                },
-                label = {
-                  Text(
-                    tab.title,
-                    fontSize = 11.sp,
-                    fontWeight = if (isSelected) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal
-                  )
-                },
-                colors = NavigationBarItemDefaults.colors(
-                  indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
-                  selectedIconColor = MaterialTheme.colorScheme.primary,
-                  unselectedIconColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                  selectedTextColor = MaterialTheme.colorScheme.primary,
-                  unselectedTextColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+          MainNavigationTab.entries.forEach { tab ->
+            val isSelected = currentTab == tab
+            NavigationBarItem(
+              selected = isSelected,
+              onClick = {
+                viewModel.setBarsVisible(true)
+                onTabSelected(tab)
+              },
+              icon = {
+                Icon(
+                  tab.icon,
+                  contentDescription = tab.title
                 )
+              },
+              label = {
+                Text(
+                  tab.title,
+                  fontSize = 11.sp,
+                  fontWeight = if (isSelected) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal
+                )
+              },
+              colors = NavigationBarItemDefaults.colors(
+                indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+                selectedIconColor = MaterialTheme.colorScheme.primary,
+                unselectedIconColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                selectedTextColor = MaterialTheme.colorScheme.primary,
+                unselectedTextColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
               )
-            }
+            )
           }
         }
       }
