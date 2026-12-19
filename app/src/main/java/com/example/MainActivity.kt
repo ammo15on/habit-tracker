@@ -2,20 +2,25 @@ package com.example
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -34,8 +39,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -83,7 +88,14 @@ class MainActivity : ComponentActivity() {
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    enableEdgeToEdge(
+      statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+      navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+    )
     super.onCreate(savedInstanceState)
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+      window.isNavigationBarContrastEnforced = false
+    }
 
     // Request notification permission for live tracking on Android 13+
     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
@@ -201,75 +213,17 @@ fun MainAppScaffold(
   onTabSelected: (MainNavigationTab) -> Unit
 ) {
   val isBottomBarVisible by viewModel.isBottomBarVisible.collectAsStateWithLifecycle()
-  val currentUiOpacity by viewModel.selectedUiOpacity.collectAsStateWithLifecycle()
 
-  Scaffold(
-    bottomBar = {
-      AnimatedVisibility(
-        visible = isBottomBarVisible,
-        enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-        exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
-      ) {
-        NavigationBar(
-          containerColor = Color.Transparent,
-          tonalElevation = 0.dp,
-          modifier = Modifier
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .navigationBarsPadding()
-            .testTag("bottom_nav_bar")
-        ) {
-          MainNavigationTab.entries.forEach { tab ->
-            val isSelected = currentTab == tab
-            NavigationBarItem(
-              selected = isSelected,
-              onClick = {
-                viewModel.setBarsVisible(true)
-                onTabSelected(tab)
-              },
-              icon = {
-                Icon(
-                  tab.icon,
-                  contentDescription = tab.title
-                )
-              },
-              label = {
-                Text(
-                  tab.title,
-                  fontSize = 11.sp,
-                  fontWeight = if (isSelected) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal
-                )
-              },
-              colors = NavigationBarItemDefaults.colors(
-                indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
-                selectedIconColor = MaterialTheme.colorScheme.primary,
-                unselectedIconColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                selectedTextColor = MaterialTheme.colorScheme.primary,
-                unselectedTextColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-              )
-            )
-          }
-        }
-      }
-    },
-    containerColor = Color.Transparent
-  ) { padding ->
-    var composedTabs by remember { mutableStateOf(setOf(currentTab)) }
-    LaunchedEffect(currentTab) {
-      if (currentTab !in composedTabs) {
-        composedTabs = composedTabs + currentTab
-      }
-    }
-    LaunchedEffect(Unit) {
-      delay(160L)
-      composedTabs = composedTabs + MainNavigationTab.PLAN
-      delay(120L)
-      composedTabs = composedTabs + MainNavigationTab.DETAIL
-    }
-
+  Box(
+    modifier = Modifier
+      .fillMaxSize()
+      .background(Color.Transparent)
+  ) {
+    // Full-bleed tab content extends cleanly under the floating bottom navigation bar
     Box(
       modifier = Modifier
         .fillMaxSize()
-        .padding(padding)
+        .statusBarsPadding()
     ) {
       when (currentTab) {
         MainNavigationTab.TRACKER -> TrackerScreen(viewModel = viewModel)
@@ -287,6 +241,63 @@ fun MainAppScaffold(
             onTabSelected(MainNavigationTab.TRACKER)
           }
         )
+      }
+    }
+
+    // Floating transparent bottom navigation bar: icons, indicator, and backdrop hide simultaneously
+    AnimatedVisibility(
+      visible = isBottomBarVisible,
+      enter = slideInVertically(
+        animationSpec = tween(durationMillis = 220),
+        initialOffsetY = { it }
+      ) + fadeIn(animationSpec = tween(durationMillis = 220)),
+      exit = slideOutVertically(
+        animationSpec = tween(durationMillis = 220),
+        targetOffsetY = { it }
+      ) + fadeOut(animationSpec = tween(durationMillis = 220)),
+      modifier = Modifier.align(Alignment.BottomCenter)
+    ) {
+      NavigationBar(
+        containerColor = Color.Transparent,
+        tonalElevation = 0.dp,
+        windowInsets = WindowInsets(0, 0, 0, 0),
+        modifier = Modifier
+          .padding(horizontal = 12.dp, vertical = 4.dp)
+          .navigationBarsPadding()
+          .testTag("bottom_nav_bar")
+      ) {
+        MainNavigationTab.entries.forEach { tab ->
+          val isSelected = currentTab == tab
+          NavigationBarItem(
+            selected = isSelected,
+            onClick = {
+              viewModel.setBarsVisible(true)
+              onTabSelected(tab)
+            },
+            icon = {
+              Icon(
+                tab.icon,
+                contentDescription = tab.title
+              )
+            },
+            label = {
+              Text(
+                tab.title,
+                fontSize = 11.sp,
+                maxLines = 1,
+                softWrap = false,
+                fontWeight = if (isSelected) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal
+              )
+            },
+            colors = NavigationBarItemDefaults.colors(
+              indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+              selectedIconColor = MaterialTheme.colorScheme.primary,
+              unselectedIconColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+              selectedTextColor = MaterialTheme.colorScheme.primary,
+              unselectedTextColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+            )
+          )
+        }
       }
     }
   }

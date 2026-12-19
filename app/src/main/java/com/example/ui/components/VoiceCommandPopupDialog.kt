@@ -42,6 +42,7 @@ fun VoiceCommandPopupDialog(
   val context = LocalContext.current
   val chapters by viewModel.allNeetChapters.collectAsStateWithLifecycle()
   val allTasks by viewModel.allTasks.collectAsStateWithLifecycle()
+  val plannedTasks by viewModel.allPlannedTasks.collectAsStateWithLifecycle()
   val tasksForDate by viewModel.tasksForSelectedDate.collectAsStateWithLifecycle()
   val requireConfirmation by viewModel.requireConfirmationForDeletion.collectAsStateWithLifecycle()
   val totalTimeSeconds by viewModel.totalTimeTodaySeconds.collectAsStateWithLifecycle()
@@ -52,6 +53,7 @@ fun VoiceCommandPopupDialog(
   var executedActions by remember { mutableStateOf<List<ExecutedVoiceAction>>(emptyList()) }
   var lastActionSummary by remember { mutableStateOf<String?>(null) }
   var pendingDeletionTaskId by remember { mutableStateOf<Long?>(null) }
+  var pendingDeletionPlanId by remember { mutableStateOf<Long?>(null) }
   var pendingDeletionTaskTitle by remember { mutableStateOf<String?>(null) }
 
   // Pulsing animation for listening mic icon
@@ -102,16 +104,22 @@ fun VoiceCommandPopupDialog(
     var undoAction: (() -> Unit)? = null
 
     // 1. Confirmation handling for destructive actions
-    if (pendingDeletionTaskId != null) {
+    if (pendingDeletionTaskId != null || pendingDeletionPlanId != null) {
       if (text.contains("yes") || text.contains("confirm") || text.contains("ok") || text.contains("sure")) {
-        val taskId = pendingDeletionTaskId!!
         val title = pendingDeletionTaskTitle ?: "Task"
-        viewModel.deleteTask(taskId)
+        val taskId = pendingDeletionTaskId
+        val planId = pendingDeletionPlanId
+        if (taskId != null) {
+          viewModel.deleteTask(taskId)
+        } else if (planId != null) {
+          viewModel.deletePlannedTask(planId)
+        }
         successMessage = "Deleted task '$title'"
       } else {
         successMessage = "Deletion cancelled."
       }
       pendingDeletionTaskId = null
+      pendingDeletionPlanId = null
       pendingDeletionTaskTitle = null
       if (successMessage != null) {
         executedActions = executedActions + ExecutedVoiceAction(successMessage, null)
@@ -147,22 +155,63 @@ fun VoiceCommandPopupDialog(
       viewModel.stopActiveTimer()
       successMessage = "Stopped and saved task timer session."
     }
-    // 3. Create Tasks
-    else if (text.contains("task") || text.contains("create task") || text.contains("add task")) {
-      val name = if (text.contains("named")) {
-        text.substringAfter("named").substringBefore(" on ").substringBefore(" for ").trim()
-      } else if (text.contains("for today")) {
-        text.substringAfter("for today").substringAfter("named").trim()
+    // 3. Create Tasks (check delete BEFORE generic "task" match)
+    else if (text.contains("delete task") || text.contains("remove task")) {
+      val taskNameQuery = text
+        .substringAfter("delete task", missingDelimiterValue = "")
+        .ifBlank { text.substringAfter("remove task", missingDelimiterValue = "") }
+        .trim()
+      val matchedTaskUi = tasksForDate.find { it.task.name.lowercase().contains(taskNameQuery) }
+      val matchedHabitTask = matchedTaskUi?.task ?: allTasks.find { it.name.lowercase().contains(taskNameQuery) }
+      val matchedPlan = if (matchedHabitTask == null) {
+        plannedTasks.find { it.title.lowercase().contains(taskNameQuery) }
+      } else null
+
+      if (matchedHabitTask != null) {
+        if (requireConfirmation) {
+          pendingDeletionTaskId = matchedHabitTask.id
+          pendingDeletionPlanId = null
+          pendingDeletionTaskTitle = matchedHabitTask.name
+          successMessage = "Delete '${matchedHabitTask.name}'? Say 'Yes' to confirm."
+        } else {
+          viewModel.deleteTask(matchedHabitTask.id)
+          successMessage = "Deleted task '${matchedHabitTask.name}' (synced with Planner)"
+        }
+      } else if (matchedPlan != null) {
+        if (requireConfirmation) {
+          pendingDeletionTaskId = null
+          pendingDeletionPlanId = matchedPlan.id
+          pendingDeletionTaskTitle = matchedPlan.title
+          successMessage = "Delete '${matchedPlan.title}'? Say 'Yes' to confirm."
+        } else {
+          viewModel.deletePlannedTask(matchedPlan.id)
+          successMessage = "Deleted planned task '${matchedPlan.title}'"
+        }
       } else {
-        text.substringAfter("task").substringBefore(" on ").substringBefore(" for ").trim().ifBlank { "Study Task" }
+        successMessage = "Task matching '$taskNameQuery' not found."
       }
+    } else if (text.contains("task") || text.contains("create task") || text.contains("add task")) {
+      val rawName = when {
+        text.contains("named ") -> text.substringAfter("named ")
+        text.contains("called ") -> text.substringAfter("called ")
+        text.contains("add task ") -> text.substringAfter("add task ")
+        text.contains("create task ") -> text.substringAfter("create task ")
+        else -> text.substringAfter("task ")
+      }
+      val name = rawName
+        .substringBefore(" on ")
+        .substringBefore(" for ")
+        .replace(Regex("\\b(today|tomorrow)\\b"), "")
+        .trim()
+        .ifBlank { "Study Task" }
       val targetDate = parseDate(text)
+      val formattedName = name.replaceFirstChar { it.uppercase() }
       viewModel.addTask(
-        name = name.replaceFirstChar { it.uppercase() },
+        name = formattedName,
         targetDates = setOf(targetDate),
         targetTimeMinutes = 30
       )
-      successMessage = "Created task '${name.replaceFirstChar { it.uppercase() }}' for $targetDate"
+      successMessage = "Created task '$formattedName' for $targetDate (synced with Planner)"
     }
     // 4. Create Notes
     else if (text.contains("note") || text.contains("add something") || text.contains("create a note")) {
@@ -216,23 +265,34 @@ fun VoiceCommandPopupDialog(
         successMessage = "Chapter matching '$chapterQuery' not found. Please specify exact chapter name."
       }
     }
-    // 6. Delete Task
-    else if (text.contains("delete task") || text.contains("remove task") || text.contains("delete")) {
-      val taskNameQuery = text.substringAfter("delete task").substringAfter("remove task").substringAfter("delete").trim()
-      val matchedTask = tasksForDate.find { it.task.name.lowercase().contains(taskNameQuery) }
-        ?: allTasks.find { it.name.lowercase().contains(taskNameQuery) }
+    // 6. Delete Task (generic "delete ..." fallback)
+    else if (text.contains("delete")) {
+      val taskNameQuery = text.substringAfter("delete").trim()
+      val matchedTaskUi = tasksForDate.find { it.task.name.lowercase().contains(taskNameQuery) }
+      val matchedHabitTask = matchedTaskUi?.task ?: allTasks.find { it.name.lowercase().contains(taskNameQuery) }
+      val matchedPlan = if (matchedHabitTask == null) {
+        plannedTasks.find { it.title.lowercase().contains(taskNameQuery) }
+      } else null
 
-      if (matchedTask != null) {
-        val taskId = if (matchedTask is com.example.ui.TaskItemUiState) matchedTask.task.id else (matchedTask as HabitTask).id
-        val taskTitle = if (matchedTask is com.example.ui.TaskItemUiState) matchedTask.task.name else (matchedTask as HabitTask).name
-
+      if (matchedHabitTask != null) {
         if (requireConfirmation) {
-          pendingDeletionTaskId = taskId
-          pendingDeletionTaskTitle = taskTitle
-          successMessage = "Delete '$taskTitle'? Say 'Yes' to confirm."
+          pendingDeletionTaskId = matchedHabitTask.id
+          pendingDeletionPlanId = null
+          pendingDeletionTaskTitle = matchedHabitTask.name
+          successMessage = "Delete '${matchedHabitTask.name}'? Say 'Yes' to confirm."
         } else {
-          viewModel.deleteTask(taskId)
-          successMessage = "Deleted task '$taskTitle'"
+          viewModel.deleteTask(matchedHabitTask.id)
+          successMessage = "Deleted task '${matchedHabitTask.name}' (synced with Planner)"
+        }
+      } else if (matchedPlan != null) {
+        if (requireConfirmation) {
+          pendingDeletionTaskId = null
+          pendingDeletionPlanId = matchedPlan.id
+          pendingDeletionTaskTitle = matchedPlan.title
+          successMessage = "Delete '${matchedPlan.title}'? Say 'Yes' to confirm."
+        } else {
+          viewModel.deletePlannedTask(matchedPlan.id)
+          successMessage = "Deleted planned task '${matchedPlan.title}'"
         }
       } else {
         successMessage = "Task matching '$taskNameQuery' not found."

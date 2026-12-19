@@ -1,13 +1,14 @@
-# Habit & Study Tracker (Android) - v7.7
+# Habit & Study Tracker (Android) - v7.8
 
 A modern, offline-first Android application built with **Kotlin** and **Jetpack Compose (Material Design 3)** for daily habit tracking, NEET preparation schedules, interactive time tracking, syllabus completion, home screen widgets, progressive AI study coaching, robust voice assistant intent parsing, organized study notes with Recycle Bin, and productivity analytics.
 
 ---
 
-## 📱 Pre-Built APKs (v7.7 & Version History)
+## 📱 Pre-Built APKs (v7.8 & Version History)
 
 The compiled Android application packages are available directly in the repository, preserving all historical releases:
-- **v7.7 Latest Release (Unified Timeline, Month Selector, Inline Headers, Floating Nav & Task Sync)**: [`apk/habit-tracker-v7.7.apk`](apk/habit-tracker-v7.7.apk)
+- **v7.8 Latest Release (Edge-to-Edge Chrome, Simultaneous Bar Hide, Snapshot Cache, AI Overrides & Voice Sync)**: [`apk/habit-tracker-v7.8.apk`](apk/habit-tracker-v7.8.apk)
+- **v7.7 Release (Unified Timeline, Month Selector, Inline Headers, Floating Nav & Task Sync)**: [`apk/habit-tracker-v7.7.apk`](apk/habit-tracker-v7.7.apk)
 - **v7.6 Release (Instant App Opening, Lag-Free Tabs, Stopwatch Notification & Themed Pills)**: [`apk/habit-tracker-v7.6.apk`](apk/habit-tracker-v7.6.apk)
 - **v7.5 Release**: [`apk/habit-tracker-v7.5.apk`](apk/habit-tracker-v7.5.apk)
 - **v7.4 Release**: [`apk/habit-tracker-v7.4.apk`](apk/habit-tracker-v7.4.apk)
@@ -30,7 +31,32 @@ The compiled Android application packages are available directly in the reposito
 - **Debug/Signed APK Output**: `app/build/outputs/apk/debug/app-debug.apk`
 - **Compatibility**: Android 7.0+ (API level 24+)
 - **Architecture**: Universal APK
-- **Version**: `7.7` (Version Code 21)
+- **Version**: `7.8` (Version Code 22)
+
+---
+
+## 🚀 Release v7.8 - Edge-to-Edge Chrome, Snapshot Hydration, AI Overrides & Planner Polish
+
+Built as the successor to **v7.7** with updated **v7.8** version badge in Settings & Hub:
+
+### 1. Edge-to-Edge Transparent Navigation Chrome
+- **Removed Black Bar Behind Bottom Navigation**: Enabled true edge-to-edge rendering (`enableEdgeToEdge` + disabled system nav bar contrast enforcement) so Tracker, Planner, and NEET & AI extend cleanly behind the floating transparent bottom bar on every screen.
+- **Simultaneous Hide Animations**: **Rate this day** now slides and fades out on the exact same timing curve (`220ms`) as the bottom navigation icons and indicator.
+- **Flush-Left Symmetric Headers**: Pushed the hamburger icon flush against the left screen edge across Tracker, Planner, and NEET & AI so inline header controls align cleanly.
+- **Fixed Analytics Tab Label Distortion**: Compacted tab typography and icon spacing on a single non-wrapping line so **Analytics** displays crisply beside the hamburger button.
+
+### 2. Disk Snapshot Caching & Startup Reliability
+- **Instant First-Launch Hydration**: Persisted lightweight JSON snapshots on disk (`AnalyticsSnapshotCache`) for Timeline, Planner, Weeks, Months, Subject Breakdown, and AI Task Allocations so the app opens with cached data immediately instead of blank/zeroed flashes.
+- **Background-Only Recomputations**: Kept analytics flows eagerly warm and moved disk snapshot persistence to `Dispatchers.IO` with debouncing, only writing when source data actually changes.
+- **Startup Crash Fix**: Reordered Timeline snapshot persistence collectors into an `init` block after all analytics `StateFlow` declarations to prevent `NullPointerException` on launch.
+
+### 3. AI Task Allocations (Recent First & Persistent Overrides)
+- **Most Recent Tasks on Top**: Sorted AI Task Allocations by latest logged activity date (falling back to target date) and newest task ID.
+- **Tap to Change Subject Category**: Tapping any task row opens a subject category picker (`Physics`, `Chemistry`, `Botany`, `Zoology`, `Habits & Tasks`, or `Reset to AI Auto`). Manual selections persist across the entire app by normalized task name.
+
+### 4. Planner Polish & Voice Sync Fixes
+- **UI Fixes**: Removed duplicate `+` prefixes on **Set Goal** and **Add Event**, hid empty cleared goal cards, gated `All Tasks (0)` / empty-state flashes until data loads, and moved collapsible headers outside `LazyColumn` to eliminate scroll snap-back.
+- **Voice Command Sync**: Reordered voice intent matching so `"delete task"` / `"remove task"` executes deletion before generic `"task"` creation, added Planner-only task deletion fallback, and ensured voice-created and voice-deleted tasks stay synced with Planner.
 
 ---
 
@@ -285,7 +311,8 @@ Built on the stable **v7.5** baseline with updated **v7.7** version badge in Set
 
 ```
 ├── apk/
-│   ├── habit-tracker-v7.7.apk    # Latest v7.7 APK release
+│   ├── habit-tracker-v7.8.apk    # Latest v7.8 APK release
+│   ├── habit-tracker-v7.7.apk    # Historical v7.7 APK
 │   ├── habit-tracker-v7.6.apk    # Historical v7.6 APK
 │   ├── habit-tracker-v7.5.apk    # Historical v7.5 APK
 │   ├── habit-tracker-v7.4.apk    # Historical v7.4 APK

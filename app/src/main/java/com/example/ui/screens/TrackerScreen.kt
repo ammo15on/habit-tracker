@@ -1,10 +1,14 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,6 +25,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -111,6 +116,9 @@ fun TrackerScreen(
   val totalTimeSeconds by viewModel.totalTimeTodaySeconds.collectAsStateWithLifecycle()
   val planEvents by viewModel.allPlanEvents.collectAsStateWithLifecycle()
   val goal by viewModel.goal.collectAsStateWithLifecycle()
+  val activeGoal = remember(goal) {
+    goal?.takeIf { it.title.isNotBlank() && it.targetDate.isNotBlank() }
+  }
 
   var showAddDialog by remember { mutableStateOf(false) }
   var showPresetsDialog by remember { mutableStateOf(false) }
@@ -152,108 +160,105 @@ fun TrackerScreen(
     }
   }
 
-  LaunchedEffect(lazyListState.firstVisibleItemIndex, lazyListState.firstVisibleItemScrollOffset) {
-    if (lazyListState.firstVisibleItemIndex == 0 && lazyListState.firstVisibleItemScrollOffset == 0) {
-      viewModel.setBarsVisible(true)
-    }
-  }
+  val fabBottomPadding by animateDpAsState(
+    targetValue = if (isBarsVisible) 132.dp else 18.dp,
+    animationSpec = tween(durationMillis = 220),
+    label = "trackerFabBottomPad"
+  )
 
-  Column(modifier = modifier.fillMaxSize()) {
-    // Upper scrolling area with day header, task counter, habits list, and FAB
-    Box(
-      modifier = Modifier
-        .weight(1f)
-        .fillMaxWidth()
-        .pointerInput(Unit) {
-          detectHorizontalDragGestures(
-            onDragStart = { totalDragX = 0f },
-            onDragEnd = {
-              if (totalDragX < -70f) {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                viewModel.goToNextDay()
-              } else if (totalDragX > 70f) {
+  Box(
+    modifier = modifier
+      .fillMaxSize()
+      .nestedScroll(nestedScrollConnection)
+  ) {
+    Column(modifier = Modifier.fillMaxSize()) {
+      // Collapsible Top Header placed outside LazyColumn to prevent scroll offset snap-back
+      AnimatedVisibility(
+        visible = isBarsVisible,
+        enter = expandVertically(tween(220)) + fadeIn(tween(220)),
+        exit = shrinkVertically(tween(220)) + fadeOut(tween(220))
+      ) {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 0.dp, end = 12.dp, top = 4.dp, bottom = 2.dp),
+          horizontalArrangement = Arrangement.Start,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          IconButton(
+            onClick = {
+              haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+              viewModel.openHamburgerMenu()
+            },
+            modifier = Modifier
+              .size(48.dp)
+              .testTag("btn_tracker_hamburger")
+          ) {
+            Icon(
+              imageVector = Icons.Default.Menu,
+              contentDescription = "Open Settings & Hub",
+              tint = MaterialTheme.colorScheme.onSurface,
+              modifier = Modifier.size(24.dp)
+            )
+          }
+
+          Box(modifier = Modifier.weight(1f)) {
+            DayNavigationHeader(
+              selectedDate = selectedDate,
+              prevDayText = prevDayFormatted,
+              nextDayText = nextDayFormatted,
+              totalTimeSeconds = totalTimeSeconds,
+              isToday = isToday,
+              onPreviousClick = {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 viewModel.goToPreviousDay()
+              },
+              onNextClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                viewModel.goToNextDay()
+              },
+              onTodayClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                viewModel.goToToday()
               }
-              totalDragX = 0f
-            },
-            onDragCancel = { totalDragX = 0f },
-            onHorizontalDrag = { _, dragAmount ->
-              totalDragX += dragAmount
-            }
-          )
-        }
-    ) {
-      LazyColumn(
-        state = lazyListState,
-        modifier = Modifier
-          .fillMaxSize()
-          .nestedScroll(nestedScrollConnection)
-          .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(top = 8.dp, bottom = 80.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-      ) {
-        // 0 & 1. Top Header & Day Navigation: Hides smoothly on downward scrolling!
-        item(key = "top_tracker_header_group") {
-          Column {
-            AnimatedVisibility(
-              visible = isBarsVisible,
-              enter = expandVertically() + fadeIn(),
-              exit = shrinkVertically() + fadeOut()
-            ) {
-              Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 2.dp),
-                  horizontalArrangement = Arrangement.Start,
-                  verticalAlignment = Alignment.CenterVertically
-                ) {
-                  IconButton(
-                    onClick = {
-                      haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                      viewModel.openHamburgerMenu()
-                    },
-                    modifier = Modifier
-                      .size(40.dp)
-                      .testTag("btn_tracker_hamburger")
-                  ) {
-                    Icon(
-                      imageVector = Icons.Default.Menu,
-                      contentDescription = "Open Settings & Hub",
-                      tint = MaterialTheme.colorScheme.onSurface,
-                      modifier = Modifier.size(24.dp)
-                    )
-                  }
-
-                  Spacer(modifier = Modifier.width(6.dp))
-
-                  Box(modifier = Modifier.weight(1f)) {
-                    DayNavigationHeader(
-                      selectedDate = selectedDate,
-                      prevDayText = prevDayFormatted,
-                      nextDayText = nextDayFormatted,
-                      totalTimeSeconds = totalTimeSeconds,
-                      isToday = isToday,
-                      onPreviousClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        viewModel.goToPreviousDay()
-                      },
-                      onNextClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        viewModel.goToNextDay()
-                      },
-                      onTodayClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        viewModel.goToToday()
-                      }
-                    )
-                  }
-                }
-              }
-            }
+            )
           }
         }
+      }
+
+      // Upper scrolling area with task counter and habits list
+      Box(
+        modifier = Modifier
+          .weight(1f)
+          .fillMaxWidth()
+          .pointerInput(Unit) {
+            detectHorizontalDragGestures(
+              onDragStart = { totalDragX = 0f },
+              onDragEnd = {
+                if (totalDragX < -70f) {
+                  haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                  viewModel.goToNextDay()
+                } else if (totalDragX > 70f) {
+                  haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                  viewModel.goToPreviousDay()
+                }
+                totalDragX = 0f
+              },
+              onDragCancel = { totalDragX = 0f },
+              onHorizontalDrag = { _, dragAmount ->
+                totalDragX += dragAmount
+              }
+            )
+          }
+      ) {
+        LazyColumn(
+          state = lazyListState,
+          modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+          contentPadding = PaddingValues(top = 8.dp, bottom = 148.dp),
+          verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
 
         // 2. Active Event Subtasks for Today (if any)
         if (activeEventsWithSubtasksToday.isNotEmpty()) {
@@ -408,9 +413,9 @@ fun TrackerScreen(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-              // Goal Countdown display: If a goal exists, just show no of days in right side of habit and task
-              if (goal != null) {
-                val daysLeft = DateUtils.daysBetween(DateUtils.today(), goal!!.targetDate)
+              // Goal Countdown display: If an active goal exists, just show no of days in right side of habit and task
+              if (activeGoal != null) {
+                val daysLeft = DateUtils.daysBetween(DateUtils.today(), activeGoal.targetDate)
                 val countdownLabel = if (daysLeft > 1L) "$daysLeft days" else if (daysLeft == 1L) "1 day" else if (daysLeft == 0L) "0 days" else "${-daysLeft} days ago"
 
                 Box(
@@ -559,63 +564,92 @@ fun TrackerScreen(
           }
         }
       }
+      }
+    }
 
-      // Floating Action Buttons column: Add Task (+) and Mic button below it
-      Column(
-        modifier = Modifier
-          .align(Alignment.BottomEnd)
-          .padding(end = 20.dp, bottom = 16.dp),
-        horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+    // Floating Action Buttons column: Add Task (+) and Mic button below it
+    Column(
+      modifier = Modifier
+        .align(Alignment.BottomEnd)
+        .navigationBarsPadding()
+        .padding(end = 20.dp, bottom = fabBottomPadding),
+      horizontalAlignment = Alignment.End,
+      verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+      // Mic button for voice commands
+      SmallFloatingActionButton(
+        onClick = {
+          haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+          showVoiceDialog = true
+        },
+        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        modifier = Modifier.testTag("fab_voice_command")
       ) {
-        // Mic button for voice commands
-        SmallFloatingActionButton(
-          onClick = {
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            showVoiceDialog = true
-          },
-          containerColor = MaterialTheme.colorScheme.secondaryContainer,
-          contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-          modifier = Modifier.testTag("fab_voice_command")
-        ) {
+        Icon(
+          imageVector = Icons.Default.Mic,
+          contentDescription = "Voice Commands",
+          modifier = Modifier.size(20.dp)
+        )
+      }
+
+      // Add Task FAB
+      Surface(
+        modifier = Modifier
+          .size(56.dp)
+          .clip(CircleShape)
+          .combinedClickable(
+            onClick = {
+              haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              showAddDialog = true
+            },
+            onLongClick = {
+              haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+              showPresetsDialog = true
+            }
+          )
+          .testTag("fab_add_task"),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        shadowElevation = 6.dp,
+        tonalElevation = 6.dp
+      ) {
+        Box(contentAlignment = Alignment.Center) {
           Icon(
-            imageVector = Icons.Default.Mic,
-            contentDescription = "Voice Commands",
-            modifier = Modifier.size(20.dp)
+            imageVector = Icons.Default.Add,
+            contentDescription = "Add Task (Hold for Presets)",
+            modifier = Modifier.size(28.dp)
           )
         }
-
-        // Add Task FAB
-        Surface(
-          modifier = Modifier
-            .size(56.dp)
-            .clip(CircleShape)
-            .combinedClickable(
-              onClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                showAddDialog = true
-              },
-              onLongClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                showPresetsDialog = true
-              }
-            )
-            .testTag("fab_add_task"),
-          shape = CircleShape,
-          color = MaterialTheme.colorScheme.primary,
-          contentColor = MaterialTheme.colorScheme.onPrimary,
-          shadowElevation = 6.dp,
-          tonalElevation = 6.dp
-        ) {
-          Box(contentAlignment = Alignment.Center) {
-            Icon(
-              imageVector = Icons.Default.Add,
-              contentDescription = "Add Task (Hold for Presets)",
-              modifier = Modifier.size(28.dp)
-            )
-          }
-        }
       }
+    }
+
+    // 4. Rate this day: hides simultaneously with the floating bottom navigation bar (exact same curve & duration)
+    AnimatedVisibility(
+      visible = isBarsVisible,
+      enter = slideInVertically(
+        animationSpec = tween(durationMillis = 220),
+        initialOffsetY = { it }
+      ) + fadeIn(animationSpec = tween(durationMillis = 220)),
+      exit = slideOutVertically(
+        animationSpec = tween(durationMillis = 220),
+        targetOffsetY = { it }
+      ) + fadeOut(animationSpec = tween(durationMillis = 220)),
+      modifier = Modifier
+        .align(Alignment.BottomCenter)
+        .navigationBarsPadding()
+        .padding(bottom = 72.dp)
+    ) {
+      DayRatingSection(
+        selectedRating = currentRating,
+        dayAbbreviation = dayAbbr,
+        fullDateLabel = fullDate,
+        onRatingSelected = { rating ->
+          haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+          viewModel.setDayRating(rating)
+        }
+      )
     }
 
     if (showVoiceDialog) {
@@ -624,17 +658,6 @@ fun TrackerScreen(
         onDismiss = { showVoiceDialog = false }
       )
     }
-
-    // 4. Rate this day: small and bottom of UI without background box, just above tracker, plan, and analytics
-    DayRatingSection(
-      selectedRating = currentRating,
-      dayAbbreviation = dayAbbr,
-      fullDateLabel = fullDate,
-      onRatingSelected = { rating ->
-        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        viewModel.setDayRating(rating)
-      }
-    )
   }
 
   // Add Task Dialog Sheet
@@ -696,7 +719,7 @@ fun TrackerScreen(
   // Goal Dialog
   if (showGoalDialog) {
     GoalDialog(
-      currentGoal = goal,
+      currentGoal = activeGoal,
       onSetGoal = { title, targetDate -> viewModel.setGoal(title, targetDate) },
       onClearGoal = { viewModel.clearGoal() },
       onDismiss = { showGoalDialog = false }

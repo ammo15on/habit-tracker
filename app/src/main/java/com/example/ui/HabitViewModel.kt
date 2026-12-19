@@ -88,11 +88,17 @@ class HabitViewModel(
   fun setBottomBarVisible(visible: Boolean) = setBarsVisible(visible)
   fun setTopBarVisible(visible: Boolean) = setBarsVisible(visible)
 
+  private var lastBarToggleMs = 0L
+
   fun onScrollDelta(delta: Float) {
-    if (delta < -8f && isBarsVisible.value) {
+    val now = android.os.SystemClock.elapsedRealtime()
+    if (now - lastBarToggleMs < 180L) return
+    if (delta < -18f && isBarsVisible.value) {
       isBarsVisible.value = false
-    } else if (delta > 8f && !isBarsVisible.value) {
+      lastBarToggleMs = now
+    } else if (delta > 18f && !isBarsVisible.value) {
       isBarsVisible.value = true
+      lastBarToggleMs = now
     }
   }
 
@@ -316,6 +322,55 @@ class HabitViewModel(
   val runningTaskId: StateFlow<Long?> = com.example.util.TimerManager.runningTaskId
   val isTimerRunning: StateFlow<Boolean> = com.example.util.TimerManager.isTimerRunning
 
+  // Disk snapshot cache for instant first-frame hydration (Timeline, Planner, Subject AI)
+  private val snapshotCache: com.example.util.AnalyticsSnapshotCache? =
+    appContext?.let { com.example.util.AnalyticsSnapshotCache(it) }
+  private val cachedPlannedTasks = snapshotCache?.loadPlannedTasks().orEmpty()
+  private val cachedPlanEvents = snapshotCache?.loadPlanEvents().orEmpty()
+  private val cachedDays = snapshotCache?.loadDays().orEmpty()
+  private val cachedYearDays = snapshotCache?.loadYearDays().orEmpty()
+  private val cachedWeeks = snapshotCache?.loadWeeks().orEmpty()
+  private val cachedMonths = snapshotCache?.loadMonths().orEmpty()
+  private val cachedSubjectBreakdown = snapshotCache?.loadSubjectBreakdown().orEmpty()
+  private val cachedTaskAttributions = snapshotCache?.loadTaskAttributions().orEmpty()
+
+  private val _hasPlannerLoaded = MutableStateFlow(snapshotCache?.hasPlannerSnapshot() == true)
+  val hasPlannerLoaded: StateFlow<Boolean> = _hasPlannerLoaded.asStateFlow()
+
+  private val _hasTimelineLoaded = MutableStateFlow(snapshotCache?.hasTimelineSnapshot() == true)
+  val hasTimelineLoaded: StateFlow<Boolean> = _hasTimelineLoaded.asStateFlow()
+
+  // Persistent task-name -> subject-category manual overrides
+  private val _fallbackSubjectOverrides = MutableStateFlow<Map<String, String>>(emptyMap())
+  val taskSubjectOverrides: StateFlow<Map<String, String>> =
+    themePreferences?.taskSubjectOverrides ?: _fallbackSubjectOverrides.asStateFlow()
+
+  fun setTaskSubjectOverride(taskName: String, categoryName: String?) {
+    if (themePreferences != null) {
+      themePreferences.setTaskSubjectOverride(taskName, categoryName)
+    } else {
+      val key = taskName.trim().lowercase(Locale.ROOT)
+      if (key.isBlank()) return
+      val updated = LinkedHashMap(_fallbackSubjectOverrides.value)
+      if (categoryName.isNullOrBlank()) updated.remove(key) else updated[key] = categoryName
+      _fallbackSubjectOverrides.value = updated
+    }
+  }
+
+  private fun resolveSubjectCategory(
+    taskName: String,
+    noteText: String,
+    overrides: Map<String, String>
+  ): OnDeviceSubjectClassifier.SubjectCategory {
+    val overrideName = overrides[taskName.trim().lowercase(Locale.ROOT)]
+    if (!overrideName.isNullOrBlank()) {
+      OnDeviceSubjectClassifier.SubjectCategory.entries.find {
+        it.displayName.equals(overrideName, ignoreCase = true) || it.name.equals(overrideName, ignoreCase = true)
+      }?.let { return it }
+    }
+    return OnDeviceSubjectClassifier.classify(taskName, noteText)
+  }
+
   // All tasks, ratings, logs, neet scores, planned tasks from DB
   private val allTasksFlow = repository.allTasks
   private val allRatingsFlow = repository.allRatings
@@ -330,23 +385,25 @@ class HabitViewModel(
   val allLogsState: StateFlow<List<HabitTaskLog>> = allLogs
 
   val allRatings: StateFlow<List<DayRating>> = repository.allRatings
-    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
   val allNeetScores: StateFlow<List<NeetTestScore>> = repository.allNeetScores
-    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
   val allPlannedTasks: StateFlow<List<PlannedTask>> = repository.allPlannedTasks
-    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    .distinctUntilChanged()
+    .stateIn(viewModelScope, SharingStarted.Eagerly, cachedPlannedTasks)
   val defaultTasks: StateFlow<List<HabitTask>> = repository.defaultTasks
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
   val allTaskPresets: StateFlow<List<TaskPreset>> = repository.allTaskPresets
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
   val presets: StateFlow<List<TaskPreset>> = allTaskPresets
   val allPlanEvents: StateFlow<List<com.example.data.model.PlanEvent>> = repository.allPlanEvents
-    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    .distinctUntilChanged()
+    .stateIn(viewModelScope, SharingStarted.Eagerly, cachedPlanEvents)
   val allNeetChapters: StateFlow<List<NeetChapter>> = repository.allNeetChapters
-    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
   val allNeetTallyCounters: StateFlow<List<NeetTallyCounter>> = repository.allNeetTallyCounters
-    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
   val allNotes: StateFlow<List<NoteEntity>> = repository.allNotes
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
   val allAiChats = repository.allAiChats
@@ -413,6 +470,19 @@ class HabitViewModel(
         .debounce(600L)
         .collect {
           notifyTasksWidgetUpdated()
+        }
+    }
+
+    // Persist Planner snapshots & mark loaded only when Room emits actual changes
+    viewModelScope.launch(Dispatchers.IO) {
+      combine(repository.allPlannedTasks, repository.allPlanEvents) { plans, events ->
+        plans to events
+      }
+        .distinctUntilChanged()
+        .collect { (plans, events) ->
+          _hasPlannerLoaded.value = true
+          snapshotCache?.savePlannedTasks(plans)
+          snapshotCache?.savePlanEvents(events)
         }
     }
   }
@@ -779,10 +849,10 @@ class HabitViewModel(
       cur = DateUtils.getPreviousDay(cur)
     }
     list
-  }.flowOn(Dispatchers.Default).stateIn(
+  }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(
     scope = viewModelScope,
-    started = SharingStarted.WhileSubscribed(5000),
-    initialValue = emptyList()
+    started = SharingStarted.Eagerly,
+    initialValue = cachedDays
   )
 
   // Analytics: Full Current Year Days Summary (all 365/366 days for current year)
@@ -814,10 +884,10 @@ class HabitViewModel(
         totalTasksCount = scheduledTasks.size
       )
     }
-  }.flowOn(Dispatchers.Default).stateIn(
+  }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(
     scope = viewModelScope,
-    started = SharingStarted.WhileSubscribed(5000),
-    initialValue = emptyList()
+    started = SharingStarted.Eagerly,
+    initialValue = cachedYearDays
   )
 
   // Analytics: Weeks Summary (current week + previous 5 weeks)
@@ -883,10 +953,10 @@ class HabitViewModel(
       }
     }
     weeksList
-  }.flowOn(Dispatchers.Default).stateIn(
+  }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(
     scope = viewModelScope,
-    started = SharingStarted.WhileSubscribed(5000),
-    initialValue = emptyList()
+    started = SharingStarted.Eagerly,
+    initialValue = cachedWeeks
   )
 
   // Analytics: Month Summary
@@ -949,10 +1019,10 @@ class HabitViewModel(
       cal.add(Calendar.MONTH, -1)
     }
     monthSummaries
-  }.flowOn(Dispatchers.Default).stateIn(
+  }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(
     scope = viewModelScope,
-    started = SharingStarted.WhileSubscribed(5000),
-    initialValue = emptyList()
+    started = SharingStarted.Eagerly,
+    initialValue = cachedMonths
   )
 
   // Tally counter for repeated tasks in Analytics
@@ -1053,11 +1123,12 @@ class HabitViewModel(
   )
 
   // Subject Time Breakdown (Physics, Chemistry, Botany, Zoology, General Habits)
-  // AI decides time dedication and allocation based on task name using on-device semantic classification
+  // Respects user manual overrides first, falling back to on-device semantic classification
   val subjectTimeBreakdown: StateFlow<List<SubjectTimeBreakdown>> = combine(
     allTasksFlow,
-    effectiveLogsFlow
-  ) { tasks, logs ->
+    effectiveLogsFlow,
+    taskSubjectOverrides
+  ) { tasks, logs, overrides ->
     val logsByTask = logs.groupBy { it.taskId }
     var physicsSecs = 0L
     var chemistrySecs = 0L
@@ -1068,7 +1139,7 @@ class HabitViewModel(
     for (task in tasks) {
       val taskLogs = logsByTask[task.id] ?: emptyList()
       val totalSecs = taskLogs.sumOf { it.timeSpentSeconds }
-      val category = OnDeviceSubjectClassifier.classify(task.name, task.noteText)
+      val category = resolveSubjectCategory(task.name, task.noteText, overrides)
 
       when (category) {
         OnDeviceSubjectClassifier.SubjectCategory.PHYSICS -> physicsSecs += totalSecs
@@ -1089,36 +1160,99 @@ class HabitViewModel(
       SubjectTimeBreakdown("Zoology", zoologySecs, DateUtils.formatTime(zoologySecs), if (grandTotal > 0) (zoologySecs / denom) * 100f else 0f),
       SubjectTimeBreakdown("Habits & Tasks", habitsSecs, DateUtils.formatTime(habitsSecs), if (grandTotal > 0) (habitsSecs / denom) * 100f else 0f)
     )
-  }.flowOn(Dispatchers.Default).stateIn(
+  }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(
     scope = viewModelScope,
-    started = SharingStarted.WhileSubscribed(5000),
-    initialValue = emptyList()
+    started = SharingStarted.Eagerly,
+    initialValue = cachedSubjectBreakdown
   )
 
-  // AI-decided Task Subject Attributions: maps each task to its AI-allocated subject
+  // AI-decided Task Subject Attributions: sorted with most recent tasks on top
   val taskSubjectAttributions: StateFlow<List<TaskSubjectAttribution>> = combine(
     allTasksFlow,
-    effectiveLogsFlow
-  ) { tasks, logs ->
+    effectiveLogsFlow,
+    taskSubjectOverrides
+  ) { tasks, logs, overrides ->
     val logsByTask = logs.groupBy { it.taskId }
     tasks.map { task ->
       val taskLogs = logsByTask[task.id] ?: emptyList()
       val totalSecs = taskLogs.sumOf { it.timeSpentSeconds }
-      val category = OnDeviceSubjectClassifier.classify(task.name, task.noteText)
-      TaskSubjectAttribution(
-        taskId = task.id,
-        taskName = task.name,
-        subject = category.displayName,
-        timeSpentSeconds = totalSecs,
-        formattedTime = DateUtils.formatTime(totalSecs),
-        colorHex = category.colorHex
+      val latestDate = taskLogs.maxOfOrNull { it.date } ?: task.targetDate ?: ""
+      val category = resolveSubjectCategory(task.name, task.noteText, overrides)
+      Triple(
+        latestDate,
+        task.id,
+        TaskSubjectAttribution(
+          taskId = task.id,
+          taskName = task.name,
+          subject = category.displayName,
+          timeSpentSeconds = totalSecs,
+          formattedTime = DateUtils.formatTime(totalSecs),
+          colorHex = category.colorHex
+        )
       )
     }
-  }.flowOn(Dispatchers.Default).stateIn(
+      .sortedWith(
+        compareByDescending<Triple<String, Long, TaskSubjectAttribution>> { it.first }
+          .thenByDescending { it.second }
+      )
+      .map { it.third }
+  }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(
     scope = viewModelScope,
-    started = SharingStarted.WhileSubscribed(5000),
-    initialValue = emptyList()
+    started = SharingStarted.Eagerly,
+    initialValue = cachedTaskAttributions
   )
+
+  init {
+    // Persist Timeline snapshots off main thread strictly after all analytics StateFlows are initialized
+    viewModelScope.launch(Dispatchers.IO) {
+      daysAnalytics
+        .debounce(350L)
+        .collect { days ->
+          if (days.isNotEmpty()) {
+            _hasTimelineLoaded.value = true
+            snapshotCache?.saveDays(days)
+          }
+        }
+    }
+    viewModelScope.launch(Dispatchers.IO) {
+      yearDaysAnalytics
+        .debounce(450L)
+        .collect { yearDays ->
+          if (yearDays.isNotEmpty()) {
+            _hasTimelineLoaded.value = true
+            snapshotCache?.saveYearDays(yearDays)
+          }
+        }
+    }
+    viewModelScope.launch(Dispatchers.IO) {
+      weeksAnalytics
+        .debounce(350L)
+        .collect { weeks ->
+          if (weeks.isNotEmpty()) snapshotCache?.saveWeeks(weeks)
+        }
+    }
+    viewModelScope.launch(Dispatchers.IO) {
+      monthsAnalytics
+        .debounce(350L)
+        .collect { months ->
+          if (months.isNotEmpty()) snapshotCache?.saveMonths(months)
+        }
+    }
+    viewModelScope.launch(Dispatchers.IO) {
+      subjectTimeBreakdown
+        .debounce(350L)
+        .collect { items ->
+          if (items.isNotEmpty()) snapshotCache?.saveSubjectBreakdown(items)
+        }
+    }
+    viewModelScope.launch(Dispatchers.IO) {
+      taskSubjectAttributions
+        .debounce(350L)
+        .collect { items ->
+          if (items.isNotEmpty()) snapshotCache?.saveTaskAttributions(items)
+        }
+    }
+  }
 
   // AI Chat and Analytics Assistant
   private val suggestionsRefreshTrigger = MutableStateFlow(0)
@@ -1575,20 +1709,27 @@ class HabitViewModel(
       com.example.util.TimerManager.stopTimer()
     }
     viewModelScope.launch {
-      val allTasks = allTasksState.value
-      val task = allTasks.find { it.id == taskId }
+      val task = repository.allTasks.first().find { it.id == taskId }
+        ?: allTasksState.value.find { it.id == taskId }
       repository.softDeleteTaskById(taskId)
       if (appContext != null) {
         AlarmScheduler.cancelAlarm(appContext, taskId)
       }
 
-      // If task was for a specific date, also delete any corresponding planned task
-      if (task != null && task.targetDate != null) {
-        val plans = allPlannedTasks.value
-        val matchedPlan = plans.find {
-          it.title.equals(task.name, ignoreCase = true) && it.date == task.targetDate
+      // Sync deletion to Planner directly from authoritative DB records (covers voice & UI deletes)
+      if (task != null) {
+        val plans = repository.allPlannedTasks.first()
+        val matchedPlans = if (task.targetDate != null) {
+          plans.filter {
+            it.title.equals(task.name.trim(), ignoreCase = true) && it.date == task.targetDate
+          }
+        } else {
+          val curDate = selectedDate.value
+          plans.filter {
+            it.title.equals(task.name.trim(), ignoreCase = true) && it.date == curDate
+          }
         }
-        if (matchedPlan != null) {
+        matchedPlans.forEach { matchedPlan ->
           repository.deletePlannedTaskById(matchedPlan.id)
         }
       }

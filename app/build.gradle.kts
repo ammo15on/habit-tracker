@@ -14,8 +14,8 @@ android {
     applicationId = "com.aistudio.habittracker.uqxvp"
     minSdk = 24
     targetSdk = 34
-    versionCode = 21
-    versionName = "7.7"
+    versionCode = 22
+    versionName = "7.8"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

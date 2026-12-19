@@ -283,7 +283,7 @@ private fun NeetChaptersView(
 
   LazyColumn(
     modifier = Modifier.fillMaxSize(),
-    contentPadding = PaddingValues(bottom = 80.dp),
+    contentPadding = PaddingValues(bottom = 104.dp),
     verticalArrangement = Arrangement.spacedBy(10.dp)
   ) {
     // 1. Home Screen Widget Component (Chapters, PYQ, NCERT completed out of total)
@@ -867,7 +867,7 @@ private fun NeetTallyCountersView(
 
   LazyColumn(
     modifier = Modifier.fillMaxSize(),
-    contentPadding = PaddingValues(bottom = 80.dp),
+    contentPadding = PaddingValues(bottom = 104.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp)
   ) {
     // Header & Add Counter
@@ -1191,7 +1191,7 @@ private fun NeetTestScoresView(
 ) {
   LazyColumn(
     modifier = Modifier.fillMaxSize(),
-    contentPadding = PaddingValues(bottom = 80.dp),
+    contentPadding = PaddingValues(bottom = 104.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp)
   ) {
     item {

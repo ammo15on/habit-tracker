@@ -46,6 +46,9 @@ class ThemePreferences(context: Context) {
   private val _speechLanguage = MutableStateFlow(loadSpeechLanguage())
   val speechLanguage: StateFlow<String> = _speechLanguage.asStateFlow()
 
+  private val _taskSubjectOverrides = MutableStateFlow(loadTaskSubjectOverrides())
+  val taskSubjectOverrides: StateFlow<Map<String, String>> = _taskSubjectOverrides.asStateFlow()
+
   private fun loadCustomColorHex(): String {
     return prefs.getString(KEY_CUSTOM_UI_HEX, "#3B82F6") ?: "#3B82F6"
   }
@@ -92,6 +95,44 @@ class ThemePreferences(context: Context) {
 
   private fun loadSpeechLanguage(): String {
     return prefs.getString(KEY_SPEECH_LANG, "en-US") ?: "en-US"
+  }
+
+  private fun loadTaskSubjectOverrides(): Map<String, String> {
+    val raw = prefs.getString(KEY_TASK_SUBJECT_OVERRIDES, null) ?: return emptyMap()
+    return try {
+      val obj = org.json.JSONObject(raw)
+      val map = LinkedHashMap<String, String>()
+      val keys = obj.keys()
+      while (keys.hasNext()) {
+        val k = keys.next()
+        val v = obj.optString(k, "")
+        if (k.isNotBlank() && v.isNotBlank()) {
+          map[k] = v
+        }
+      }
+      map
+    } catch (_: Exception) {
+      emptyMap()
+    }
+  }
+
+  private fun saveTaskSubjectOverrides(map: Map<String, String>) {
+    val obj = org.json.JSONObject()
+    map.forEach { (k, v) -> obj.put(k, v) }
+    prefs.edit().putString(KEY_TASK_SUBJECT_OVERRIDES, obj.toString()).apply()
+  }
+
+  fun setTaskSubjectOverride(taskName: String, categoryName: String?) {
+    val normalized = taskName.trim().lowercase(java.util.Locale.ROOT)
+    if (normalized.isBlank()) return
+    val updated = LinkedHashMap(_taskSubjectOverrides.value)
+    if (categoryName.isNullOrBlank()) {
+      updated.remove(normalized)
+    } else {
+      updated[normalized] = categoryName
+    }
+    saveTaskSubjectOverrides(updated)
+    _taskSubjectOverrides.value = updated
   }
 
   fun setCustomColorHex(hex: String) {
@@ -169,5 +210,6 @@ class ThemePreferences(context: Context) {
     private const val KEY_AUTO_LISTEN_ENABLED = "key_auto_listen_enabled"
     private const val KEY_REQUIRE_CONFIRMATION = "key_require_confirmation"
     private const val KEY_SPEECH_LANG = "key_speech_lang"
+    private const val KEY_TASK_SUBJECT_OVERRIDES = "key_task_subject_overrides"
   }
 }

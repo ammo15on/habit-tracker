@@ -8,6 +8,8 @@ import java.util.Locale
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -30,6 +32,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -71,6 +74,7 @@ import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.ViewWeek
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -108,6 +112,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -160,6 +165,8 @@ fun DetailScreen(
   val neetTallyCounters by viewModel.allNeetTallyCounters.collectAsStateWithLifecycle()
   val subjectTimeBreakdown by viewModel.subjectTimeBreakdown.collectAsStateWithLifecycle()
   val taskSubjectAttributions by viewModel.taskSubjectAttributions.collectAsStateWithLifecycle()
+  val taskSubjectOverrides by viewModel.taskSubjectOverrides.collectAsStateWithLifecycle()
+  val hasTimelineLoaded by viewModel.hasTimelineLoaded.collectAsStateWithLifecycle()
   val chapterButtons by viewModel.chapterButtons.collectAsStateWithLifecycle()
   val aiChatMessages by viewModel.aiChatMessages.collectAsStateWithLifecycle()
   val isAiLoading by viewModel.isAiLoading.collectAsStateWithLifecycle()
@@ -167,6 +174,7 @@ fun DetailScreen(
   val aiChatDraft by viewModel.aiChatDraft.collectAsStateWithLifecycle()
 
   var showHamburgerMenu by remember { mutableStateOf(false) }
+  var taskAttributionToCategorize by remember { mutableStateOf<TaskSubjectAttribution?>(null) }
   var selectedDateForTasks by remember { mutableStateOf<String?>(null) }
   val dayTasks by remember(selectedDateForTasks, daysAnalytics) {
     derivedStateOf {
@@ -217,22 +225,21 @@ fun DetailScreen(
     modifier = modifier
       .fillMaxSize()
       .nestedScroll(nestedScrollConnection)
-      .padding(horizontal = 16.dp)
   ) {
     // Top Bar & Tab Row - Automatically hides when scrolling down for more screen space!
     AnimatedVisibility(
       visible = isBarsVisible,
-      enter = expandVertically() + fadeIn(),
-      exit = shrinkVertically() + fadeOut()
+      enter = expandVertically(tween(220)) + fadeIn(tween(220)),
+      exit = shrinkVertically(tween(220)) + fadeOut(tween(220))
     ) {
       Column(modifier = Modifier.fillMaxWidth()) {
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
-        // Top Header: Hamburger and 3 Main Tabs in the same line
+        // Top Header: Flush-left Hamburger and 3 compact single-line Tabs
         Row(
           modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
+            .padding(start = 0.dp, end = 12.dp, top = 2.dp, bottom = 2.dp),
           horizontalArrangement = Arrangement.Start,
           verticalAlignment = Alignment.CenterVertically
         ) {
@@ -242,7 +249,7 @@ fun DetailScreen(
               showHamburgerMenu = true
             },
             modifier = Modifier
-              .size(40.dp)
+              .size(48.dp)
               .testTag("btn_detail_hamburger")
           ) {
             Icon(
@@ -252,8 +259,6 @@ fun DetailScreen(
               modifier = Modifier.size(24.dp)
             )
           }
-
-          Spacer(modifier = Modifier.width(6.dp))
 
           TabRow(
             selectedTabIndex = pagerState.currentPage,
@@ -273,22 +278,29 @@ fun DetailScreen(
                   coroutineScope.launch {
                     pagerState.animateScrollToPage(
                       page = 0,
-                      animationSpec = androidx.compose.animation.core.tween(durationMillis = 160)
+                      animationSpec = tween(durationMillis = 160)
                     )
                   }
                 }
               },
               text = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.Center
+                ) {
                   Icon(
                     imageVector = Icons.Default.CalendarMonth,
                     contentDescription = null,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(14.dp)
                   )
-                  Spacer(modifier = Modifier.width(4.dp))
+                  Spacer(modifier = Modifier.width(3.dp))
                   Text(
                     text = "Timeline",
-                    fontWeight = if (pagerState.currentPage == 0) FontWeight.Bold else FontWeight.Normal
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    fontWeight = if (pagerState.currentPage == 0) FontWeight.Bold else FontWeight.Medium
                   )
                 }
               },
@@ -303,15 +315,29 @@ fun DetailScreen(
                 coroutineScope.launch {
                   pagerState.animateScrollToPage(
                     page = 1,
-                    animationSpec = androidx.compose.animation.core.tween(durationMillis = 160)
+                    animationSpec = tween(durationMillis = 160)
                   )
                 }
               },
               text = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                  Icon(Icons.Default.School, contentDescription = null, modifier = Modifier.size(16.dp))
-                  Spacer(modifier = Modifier.width(4.dp))
-                  Text("NEET", fontWeight = if (pagerState.currentPage == 1) FontWeight.Bold else FontWeight.Normal)
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.Center
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.School,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp)
+                  )
+                  Spacer(modifier = Modifier.width(3.dp))
+                  Text(
+                    text = "NEET",
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    fontWeight = if (pagerState.currentPage == 1) FontWeight.Bold else FontWeight.Medium
+                  )
                 }
               },
               modifier = Modifier.testTag("tab_neet")
@@ -325,15 +351,29 @@ fun DetailScreen(
                 coroutineScope.launch {
                   pagerState.animateScrollToPage(
                     page = 2,
-                    animationSpec = androidx.compose.animation.core.tween(durationMillis = 160)
+                    animationSpec = tween(durationMillis = 160)
                   )
                 }
               },
               text = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                  Icon(Icons.Default.Insights, contentDescription = null, modifier = Modifier.size(16.dp))
-                  Spacer(modifier = Modifier.width(4.dp))
-                  Text("Analytics", fontWeight = if (pagerState.currentPage == 2) FontWeight.Bold else FontWeight.Normal)
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.Center
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.Insights,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp)
+                  )
+                  Spacer(modifier = Modifier.width(3.dp))
+                  Text(
+                    text = "Analytics",
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    fontWeight = if (pagerState.currentPage == 2) FontWeight.Bold else FontWeight.Medium
+                  )
                 }
               },
               modifier = Modifier.testTag("tab_analytics")
@@ -341,7 +381,7 @@ fun DetailScreen(
           }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(6.dp))
       }
     }
 
@@ -352,6 +392,7 @@ fun DetailScreen(
       modifier = Modifier
         .fillMaxWidth()
         .weight(1f)
+        .padding(horizontal = 16.dp)
     ) { page ->
       when (page) {
         0 -> {
@@ -359,6 +400,7 @@ fun DetailScreen(
             days = yearDaysAnalytics,
             weeks = weeksAnalytics,
             months = monthsAnalytics,
+            hasLoaded = hasTimelineLoaded,
             onDayClick = { date ->
               haptic.performHapticFeedback(HapticFeedbackType.LongPress)
               selectedDateForTasks = date
@@ -437,6 +479,12 @@ fun DetailScreen(
             testScores = neetScores,
             subjectTimeBreakdown = subjectTimeBreakdown,
             taskSubjectAttributions = taskSubjectAttributions,
+            taskSubjectOverrides = taskSubjectOverrides,
+            isBarsVisible = isBarsVisible,
+            onTaskCategoryClick = { attr ->
+              haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+              taskAttributionToCategorize = attr
+            },
             days = daysAnalytics,
             chatMessages = aiChatMessages,
             isLoading = isAiLoading,
@@ -474,6 +522,108 @@ fun DetailScreen(
       onNavigateToTracker = { targetDate ->
         selectedDateForTasks = null
         onNavigateToDate(targetDate)
+      }
+    )
+  }
+
+  // Manual Subject Category Override Dialog for AI Task Allocations
+  taskAttributionToCategorize?.let { attr ->
+    val normalizedKey = attr.taskName.trim().lowercase(Locale.ROOT)
+    val currentOverride = taskSubjectOverrides[normalizedKey]
+    val categories = listOf(
+      "Physics" to Color(0xFF3B82F6),
+      "Chemistry" to Color(0xFFEC4899),
+      "Botany" to Color(0xFF10B981),
+      "Zoology" to Color(0xFFF59E0B),
+      "Habits & Tasks" to Color(0xFF8B5CF6)
+    )
+
+    AlertDialog(
+      onDismissRequest = { taskAttributionToCategorize = null },
+      title = {
+        Text(
+          text = "Change Subject Category",
+          style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+        )
+      },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text(
+            text = "Applies everywhere for \"${attr.taskName}\".",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+          Spacer(modifier = Modifier.height(2.dp))
+          categories.forEach { (categoryName, categoryColor) ->
+            val isSelected = attr.subject.equals(categoryName, ignoreCase = true)
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(
+                  if (isSelected) categoryColor.copy(alpha = 0.16f)
+                  else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                )
+                .border(
+                  width = if (isSelected) 1.5.dp else 1.dp,
+                  color = if (isSelected) categoryColor else Color.Transparent,
+                  shape = RoundedCornerShape(10.dp)
+                )
+                .clickable {
+                  haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                  viewModel.setTaskSubjectOverride(attr.taskName, categoryName)
+                  taskAttributionToCategorize = null
+                }
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                  modifier = Modifier
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(categoryColor)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                  text = categoryName,
+                  style = MaterialTheme.typography.bodyMedium.copy(
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                  ),
+                  color = MaterialTheme.colorScheme.onSurface
+                )
+              }
+              if (isSelected) {
+                Icon(
+                  imageVector = Icons.Default.Check,
+                  contentDescription = "Selected",
+                  tint = categoryColor,
+                  modifier = Modifier.size(18.dp)
+                )
+              }
+            }
+          }
+        }
+      },
+      dismissButton = {
+        if (!currentOverride.isNullOrBlank()) {
+          TextButton(
+            onClick = {
+              haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+              viewModel.setTaskSubjectOverride(attr.taskName, null)
+              taskAttributionToCategorize = null
+            }
+          ) {
+            Text("Reset to AI Auto")
+          }
+        }
+      },
+      confirmButton = {
+        TextButton(onClick = { taskAttributionToCategorize = null }) {
+          Text("Cancel")
+        }
       }
     )
   }
@@ -592,13 +742,14 @@ private fun TimelineSectionView(
   days: List<DaySummary>,
   weeks: List<WeekSummary>,
   months: List<MonthSummary>,
+  hasLoaded: Boolean,
   onDayClick: (String) -> Unit
 ) {
   var selectedMonthIndex by remember(months) { mutableStateOf(0) }
 
   LazyColumn(
     modifier = Modifier.fillMaxSize(),
-    contentPadding = PaddingValues(bottom = 80.dp),
+    contentPadding = PaddingValues(top = 4.dp, bottom = 104.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp)
   ) {
     // 1. Current Week Total Time & Overview on Top
@@ -617,12 +768,13 @@ private fun TimelineSectionView(
       }
     }
 
-    // 3. Below current month: Current Year Total Time and Emoji Overview
-    item(key = "current_year_overview_card") {
-      val yearBest = days.count { it.rating == RatingType.BEST }
-      val yearAvg = days.count { it.rating == RatingType.AVERAGE }
-      val yearWorst = days.count { it.rating == RatingType.WORST }
-      val yearTotalSecs = days.sumOf { it.totalTimeSeconds }
+    // 3. Below current month: Current Year Total Time and Emoji Overview (hidden only until snapshot/DB arrives)
+    if (hasLoaded || days.isNotEmpty()) {
+      item(key = "current_year_overview_card") {
+        val yearBest = days.count { it.rating == RatingType.BEST }
+        val yearAvg = days.count { it.rating == RatingType.AVERAGE }
+        val yearWorst = days.count { it.rating == RatingType.WORST }
+        val yearTotalSecs = days.sumOf { it.totalTimeSeconds }
 
       Card(
         modifier = Modifier.fillMaxWidth(),
@@ -690,6 +842,7 @@ private fun TimelineSectionView(
           }
         }
       }
+      }
     }
 
     // 4. Month Selector & Selected Month View
@@ -740,6 +893,9 @@ private fun AnalyticsSectionView(
   testScores: List<NeetTestScore>,
   subjectTimeBreakdown: List<SubjectTimeBreakdown>,
   taskSubjectAttributions: List<TaskSubjectAttribution> = emptyList(),
+  taskSubjectOverrides: Map<String, String> = emptyMap(),
+  isBarsVisible: Boolean = true,
+  onTaskCategoryClick: (TaskSubjectAttribution) -> Unit = {},
   days: List<DaySummary>,
   chatMessages: List<AiChatMessage>,
   isLoading: Boolean,
@@ -783,11 +939,18 @@ private fun AnalyticsSectionView(
   val ratedDaysCount = ratingStats.second
   val totalStudySeconds = ratingStats.third
 
+  val chatBottomPadding by animateDpAsState(
+    targetValue = if (isBarsVisible) 76.dp else 6.dp,
+    animationSpec = tween(durationMillis = 220),
+    label = "analyticsChatBottomPad"
+  )
+
   Column(
     modifier = Modifier
       .fillMaxSize()
       .imePadding()
       .navigationBarsPadding()
+      .padding(bottom = chatBottomPadding)
   ) {
     LazyColumn(
       state = listState,
@@ -1042,15 +1205,25 @@ private fun AnalyticsSectionView(
               Row(
                 modifier = Modifier
                   .fillMaxWidth()
-                  .clickable { showAllTasks = !showAllTasks },
+                  .heightIn(min = 48.dp)
+                  .clip(RoundedCornerShape(8.dp))
+                  .clickable { showAllTasks = !showAllTasks }
+                  .padding(vertical = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
               ) {
-                Text(
-                  text = "AI Task Allocations (${taskSubjectAttributions.size})",
-                  style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                  color = MaterialTheme.colorScheme.onSurface
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = "AI Task Allocations (${taskSubjectAttributions.size})",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                  )
+                  Text(
+                    text = "Most recent first • Tap a task to change category",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                  )
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                   Text(
                     text = if (showAllTasks) "Collapse" else "View All",
@@ -1072,12 +1245,20 @@ private fun AnalyticsSectionView(
               Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 displayedTasks.forEach { taskAttr ->
                   val pillColor = Color(taskAttr.colorHex)
+                  val isOverridden = taskSubjectOverrides.containsKey(taskAttr.taskName.trim().lowercase(Locale.ROOT))
                   Row(
                     modifier = Modifier
                       .fillMaxWidth()
+                      .heightIn(min = 48.dp)
                       .clip(RoundedCornerShape(8.dp))
                       .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
-                      .padding(horizontal = 8.dp, vertical = 6.dp),
+                      .border(
+                        width = if (isOverridden) 1.dp else 0.dp,
+                        color = if (isOverridden) pillColor.copy(alpha = 0.55f) else Color.Transparent,
+                        shape = RoundedCornerShape(8.dp)
+                      )
+                      .clickable { onTaskCategoryClick(taskAttr) }
+                      .padding(horizontal = 10.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                   ) {
@@ -1092,10 +1273,12 @@ private fun AnalyticsSectionView(
                           .padding(horizontal = 6.dp, vertical = 2.dp)
                       ) {
                         Text(
-                          text = taskAttr.subject,
+                          text = if (isOverridden) "${taskAttr.subject} ★" else taskAttr.subject,
                           fontSize = 10.sp,
                           fontWeight = FontWeight.Bold,
-                          color = pillColor
+                          color = pillColor,
+                          maxLines = 1,
+                          softWrap = false
                         )
                       }
                       Spacer(modifier = Modifier.width(8.dp))
@@ -1104,9 +1287,11 @@ private fun AnalyticsSectionView(
                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis
                       )
                     }
+
+                    Spacer(modifier = Modifier.width(6.dp))
 
                     Text(
                       text = taskAttr.formattedTime,
@@ -1896,7 +2081,7 @@ private fun WeeksAnalyticsView(
 
   LazyColumn(
     modifier = Modifier.fillMaxSize(),
-    contentPadding = PaddingValues(bottom = 80.dp),
+    contentPadding = PaddingValues(bottom = 104.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp)
   ) {
     item {
@@ -2056,7 +2241,7 @@ private fun MonthsAnalyticsView(
 
   LazyColumn(
     modifier = Modifier.fillMaxSize(),
-    contentPadding = PaddingValues(bottom = 80.dp),
+    contentPadding = PaddingValues(bottom = 104.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp)
   ) {
     item {
@@ -2246,7 +2431,7 @@ private fun DaysAnalyticsView(
 
   LazyColumn(
     modifier = Modifier.fillMaxSize(),
-    contentPadding = PaddingValues(bottom = 80.dp),
+    contentPadding = PaddingValues(bottom = 104.dp),
     verticalArrangement = Arrangement.spacedBy(10.dp)
   ) {
     item {

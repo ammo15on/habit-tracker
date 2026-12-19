@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -102,7 +105,11 @@ fun PlanScreen(
 ) {
   val plannedTasks by viewModel.allPlannedTasks.collectAsStateWithLifecycle()
   val planEvents by viewModel.allPlanEvents.collectAsStateWithLifecycle()
+  val hasPlannerLoaded by viewModel.hasPlannerLoaded.collectAsStateWithLifecycle()
   val goal by viewModel.goal.collectAsStateWithLifecycle()
+  val activeGoal = remember(goal) {
+    goal?.takeIf { it.title.isNotBlank() && it.targetDate.isNotBlank() }
+  }
   var showAddDialog by remember { mutableStateOf(false) }
   var showAddEventDialog by remember { mutableStateOf(false) }
   var showGoalDialog by remember { mutableStateOf(false) }
@@ -134,116 +141,120 @@ fun PlanScreen(
     }
   }
 
-  LaunchedEffect(lazyListState.firstVisibleItemIndex, lazyListState.firstVisibleItemScrollOffset) {
-    if (lazyListState.firstVisibleItemIndex == 0 && lazyListState.firstVisibleItemScrollOffset == 0) {
-      viewModel.setBarsVisible(true)
-    }
-  }
+  val fabBottomPadding by animateDpAsState(
+    targetValue = if (isBarsVisible) 84.dp else 18.dp,
+    animationSpec = tween(durationMillis = 220),
+    label = "planFabBottomPad"
+  )
 
   Box(modifier = modifier.fillMaxSize().background(Color.Transparent)) {
-    LazyColumn(
-      state = lazyListState,
+    Column(
       modifier = Modifier
         .fillMaxSize()
         .nestedScroll(nestedScrollConnection)
-        .padding(horizontal = 16.dp),
-      contentPadding = PaddingValues(top = 16.dp, bottom = 96.dp),
-      verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-      // Top Heading - Events Section with transparent background
-      item {
-        Column {
-          AnimatedVisibility(
-            visible = isBarsVisible,
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut()
-          ) {
-            Row(
+      // Collapsible Top Header placed outside LazyColumn to prevent scroll offset snap-back
+      AnimatedVisibility(
+        visible = isBarsVisible,
+        enter = expandVertically(tween(220)) + fadeIn(tween(220)),
+        exit = shrinkVertically(tween(220)) + fadeOut(tween(220))
+      ) {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .background(Color.Transparent)
+            .padding(start = 0.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+              onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                viewModel.openHamburgerMenu()
+              },
               modifier = Modifier
-                .fillMaxWidth()
-                .background(Color.Transparent)
-                .padding(vertical = 4.dp),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically
+                .size(48.dp)
+                .testTag("btn_plan_hamburger")
             ) {
-              Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                  onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    viewModel.openHamburgerMenu()
-                  },
-                  modifier = Modifier
-                    .size(40.dp)
-                    .testTag("btn_plan_hamburger")
-                ) {
-                  Icon(
-                    imageVector = Icons.Default.Menu,
-                    contentDescription = "Open Settings & Hub",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(24.dp)
-                  )
-                }
-                Spacer(modifier = Modifier.width(4.dp))
-                Icon(
-                  imageVector = Icons.Default.Event,
-                  contentDescription = null,
-                  tint = MaterialTheme.colorScheme.primary,
-                  modifier = Modifier.size(22.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
+              Icon(
+                imageVector = Icons.Default.Menu,
+                contentDescription = "Open Settings & Hub",
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(24.dp)
+              )
+            }
+            Icon(
+              imageVector = Icons.Default.Event,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = "Events",
+              style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 18.sp),
+              color = MaterialTheme.colorScheme.onSurface,
+              maxLines = 1,
+              softWrap = false
+            )
+            if (hasPlannerLoaded || planEvents.isNotEmpty()) {
+              Spacer(modifier = Modifier.width(6.dp))
+              Box(
+                modifier = Modifier
+                  .clip(CircleShape)
+                  .background(MaterialTheme.colorScheme.primaryContainer)
+                  .padding(horizontal = 7.dp, vertical = 2.dp)
+              ) {
                 Text(
-                  text = "Events",
-                  style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                  color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Box(
-                  modifier = Modifier
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer)
-                    .padding(horizontal = 7.dp, vertical = 2.dp)
-                ) {
-                  Text(
-                    text = "${planEvents.size}",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                      fontWeight = FontWeight.Bold,
-                      color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
+                  text = "${planEvents.size}",
+                  style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
                   )
-                }
+                )
               }
+            }
+          }
 
-              Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(
-                  onClick = { showGoalDialog = true },
-                  shape = RoundedCornerShape(10.dp),
-                  contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                  modifier = Modifier.testTag("btn_plan_goal")
-                ) {
-                  Icon(Icons.Default.Flag, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-                  Spacer(modifier = Modifier.width(4.dp))
-                  Text(if (goal != null) "🎯 Goal" else "+ Set Goal", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                }
+          Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(
+              onClick = { showGoalDialog = true },
+              shape = RoundedCornerShape(10.dp),
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+              modifier = Modifier.testTag("btn_plan_goal")
+            ) {
+              Icon(Icons.Default.Flag, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+              Spacer(modifier = Modifier.width(4.dp))
+              Text(if (activeGoal != null) "Goal" else "Set Goal", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+            }
 
-                OutlinedButton(
-                  onClick = { showAddEventDialog = true },
-                  shape = RoundedCornerShape(10.dp),
-                  contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                  modifier = Modifier.testTag("btn_add_event")
-                ) {
-                  Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
-                  Spacer(modifier = Modifier.width(4.dp))
-                  Text("+ Add Event", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                }
-              }
+            OutlinedButton(
+              onClick = { showAddEventDialog = true },
+              shape = RoundedCornerShape(10.dp),
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+              modifier = Modifier.testTag("btn_add_event")
+            ) {
+              Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
+              Spacer(modifier = Modifier.width(4.dp))
+              Text("Add Event", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
             }
           }
         }
       }
 
-      // Active Target Goal Card (if set)
-      if (goal != null) {
-        item {
+      LazyColumn(
+        state = lazyListState,
+        modifier = Modifier
+          .weight(1f)
+          .fillMaxWidth()
+          .padding(horizontal = 16.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 108.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+      ) {
+      // Active Target Goal Card (only when title & targetDate are non-blank)
+      if (activeGoal != null) {
+        item(key = "active_goal_card") {
           Card(
             modifier = Modifier
               .fillMaxWidth()
@@ -262,7 +273,7 @@ fun PlanScreen(
               horizontalArrangement = Arrangement.SpaceBetween,
               verticalAlignment = Alignment.CenterVertically
             ) {
-              Row(verticalAlignment = Alignment.CenterVertically) {
+              Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                 Icon(
                   imageVector = Icons.Default.Flag,
                   contentDescription = null,
@@ -272,19 +283,21 @@ fun PlanScreen(
                 Spacer(modifier = Modifier.width(10.dp))
                 Column {
                   Text(
-                    text = "🎯 ${goal!!.title}",
+                    text = "🎯 ${activeGoal.title}",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface
                   )
                   Text(
-                    text = "Target Date: ${DateUtils.formatFullDate(goal!!.targetDate)}",
+                    text = "Target Date: ${DateUtils.formatFullDate(activeGoal.targetDate)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                   )
                 }
               }
 
-              val daysLeft = DateUtils.daysBetween(DateUtils.today(), goal!!.targetDate)
+              Spacer(modifier = Modifier.width(8.dp))
+
+              val daysLeft = DateUtils.daysBetween(DateUtils.today(), activeGoal.targetDate)
               Box(
                 modifier = Modifier
                   .clip(RoundedCornerShape(8.dp))
@@ -338,7 +351,8 @@ fun PlanScreen(
               selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
             ),
             label = {
-              Text("All Tasks (${activeTasks.size})", fontWeight = if (!viewArchivedOnly) FontWeight.Bold else FontWeight.Normal)
+              val labelText = if (hasPlannerLoaded || activeTasks.isNotEmpty()) "All Tasks (${activeTasks.size})" else "All Tasks"
+              Text(labelText, fontWeight = if (!viewArchivedOnly) FontWeight.Bold else FontWeight.Normal)
             }
           )
 
@@ -357,15 +371,17 @@ fun PlanScreen(
               selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
             ),
             label = {
-              Text("Archived (${archivedTasks.size})", fontWeight = if (viewArchivedOnly) FontWeight.Bold else FontWeight.Normal)
+              val labelText = if (hasPlannerLoaded || archivedTasks.isNotEmpty()) "Archived (${archivedTasks.size})" else "Archived"
+              Text(labelText, fontWeight = if (viewArchivedOnly) FontWeight.Bold else FontWeight.Normal)
             }
           )
         }
       }
 
-      // Grouped Tasks by Day
+      // Grouped Tasks by Day (skip empty state flash while initial data loads)
       if (groupedTasks.isEmpty()) {
-        item {
+        if (hasPlannerLoaded) {
+        item(key = "empty_planned_tasks") {
           Card(
             modifier = Modifier
               .fillMaxWidth()
@@ -417,6 +433,7 @@ fun PlanScreen(
               }
             }
           }
+        }
         }
       } else {
         // Render each day group
@@ -516,14 +533,16 @@ fun PlanScreen(
           }
         }
       }
+      }
     }
 
-    // Floating Action Button to plan new task
+    // Floating Action Button to plan new task (clears floating bottom navigation bar smoothly)
     FloatingActionButton(
       onClick = { showAddDialog = true },
       modifier = Modifier
         .align(Alignment.BottomEnd)
-        .padding(end = 20.dp, bottom = 20.dp)
+        .navigationBarsPadding()
+        .padding(end = 20.dp, bottom = fabBottomPadding)
         .testTag("fab_add_plan"),
       containerColor = MaterialTheme.colorScheme.primary,
       contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -534,7 +553,7 @@ fun PlanScreen(
 
     if (showGoalDialog) {
       GoalDialog(
-        currentGoal = goal,
+        currentGoal = activeGoal,
         onSetGoal = { title, targetDate -> viewModel.setGoal(title, targetDate) },
         onClearGoal = { viewModel.clearGoal() },
         onDismiss = { showGoalDialog = false }

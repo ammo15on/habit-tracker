@@ -77,10 +77,15 @@ fun MyApplicationTheme(
     SideEffect {
       val window = (view.context as? Activity)?.window
       if (window != null) {
-        window.statusBarColor = Color(0xFF090B10).toArgb()
-        window.navigationBarColor = Color(0xFF090B10).toArgb()
-        WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = false
-        WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = false
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = Color.Transparent.toArgb()
+        window.navigationBarColor = Color.Transparent.toArgb()
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+          window.isNavigationBarContrastEnforced = false
+        }
+        val controller = WindowCompat.getInsetsController(window, view)
+        controller.isAppearanceLightStatusBars = false
+        controller.isAppearanceLightNavigationBars = false
       }
     }
   }
