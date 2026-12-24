@@ -44,7 +44,8 @@ class HabitRepository(private val dao: HabitDao) {
     isStarred: Boolean = false,
     noteText: String = "",
     noteImageUri: String? = null,
-    reminderTime: String? = null
+    reminderTime: String? = null,
+    isFromCalendar: Boolean = false
   ): Long {
     val task = HabitTask(
       name = name,
@@ -55,10 +56,17 @@ class HabitRepository(private val dao: HabitDao) {
       isStarred = isStarred,
       noteText = noteText,
       noteImageUri = noteImageUri,
-      reminderTime = reminderTime
+      reminderTime = reminderTime,
+      isFromCalendar = isFromCalendar
     )
     return dao.insertTask(task)
   }
+
+  suspend fun getCalendarImportedTasksDirect(): List<HabitTask> =
+    dao.getCalendarImportedTasksDirect()
+
+  suspend fun deleteAllCalendarImportedTasks(): Int =
+    dao.deleteAllCalendarImportedTasks()
 
   suspend fun deleteTask(task: HabitTask) {
     dao.deleteTask(task)

@@ -159,7 +159,8 @@ class AnalyticsSnapshotCache(context: Context) {
             subject = o.optString("subject"),
             timeSpentSeconds = o.optLong("timeSpentSeconds"),
             formattedTime = o.optString("formattedTime"),
-            colorHex = o.optLong("colorHex")
+            colorHex = o.optLong("colorHex"),
+            taskDate = o.optString("taskDate", "")
           )
         )
       }
@@ -177,6 +178,7 @@ class AnalyticsSnapshotCache(context: Context) {
           put("timeSpentSeconds", t.timeSpentSeconds)
           put("formattedTime", t.formattedTime)
           put("colorHex", t.colorHex)
+          put("taskDate", t.taskDate)
         }
       )
     }

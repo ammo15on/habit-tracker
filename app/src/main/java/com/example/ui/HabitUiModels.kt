@@ -59,7 +59,8 @@ data class TaskSubjectAttribution(
   val subject: String,
   val timeSpentSeconds: Long,
   val formattedTime: String,
-  val colorHex: Long
+  val colorHex: Long,
+  val taskDate: String = ""
 )
 
 data class AiChatMessage(

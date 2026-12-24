@@ -131,6 +131,7 @@ object CalendarSyncUtil {
   fun syncAllTasksToDeviceCalendar(context: Context, tasks: List<com.example.data.model.HabitTask>): Int {
     var count = 0
     for (task in tasks) {
+      if (task.isFromCalendar || task.isDeleted) continue
       val date = task.targetDate ?: task.targetDates?.split(",")?.firstOrNull() ?: DateUtils.today()
       val success = syncEventToDeviceCalendar(
         context = context,
@@ -161,6 +162,39 @@ object CalendarSyncUtil {
     }
   }
 
+  fun queryAllDeviceCalendarEventKeys(context: Context): Set<Pair<String, String>> {
+    val keys = mutableSetOf<Pair<String, String>>()
+    val projection = arrayOf(
+      CalendarContract.Events.TITLE,
+      CalendarContract.Events.DESCRIPTION,
+      CalendarContract.Events.DTSTART
+    )
+    try {
+      val cursor = context.contentResolver.query(
+        CalendarContract.Events.CONTENT_URI,
+        projection,
+        null,
+        null,
+        CalendarContract.Events.DTSTART + " DESC LIMIT 500"
+      )
+      cursor?.use {
+        val titleIdx = it.getColumnIndex(CalendarContract.Events.TITLE)
+        val descIdx = it.getColumnIndex(CalendarContract.Events.DESCRIPTION)
+        val startIdx = it.getColumnIndex(CalendarContract.Events.DTSTART)
+        val sdf = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        while (it.moveToNext()) {
+          val desc = if (descIdx >= 0) it.getString(descIdx) ?: "" else ""
+          if (desc.contains(APP_EVENT_TAG)) continue
+          val title = (if (titleIdx >= 0) it.getString(titleIdx) ?: "" else "").trim().lowercase(java.util.Locale.US)
+          if (title.isBlank()) continue
+          val startMillis = if (startIdx >= 0) it.getLong(startIdx) else continue
+          keys.add(title to sdf.format(java.util.Date(startMillis)))
+        }
+      }
+    } catch (_: Exception) {}
+    return keys
+  }
+
   fun importEventsFromDeviceCalendar(context: Context): List<com.example.data.model.HabitTask> {
     val importedList = mutableListOf<com.example.data.model.HabitTask>()
     val projection = arrayOf(
@@ -175,7 +209,7 @@ object CalendarSyncUtil {
         projection,
         null,
         null,
-        CalendarContract.Events.DTSTART + " DESC LIMIT 50"
+        CalendarContract.Events.DTSTART + " DESC LIMIT 100"
       )
       cursor?.use {
         val titleIdx = it.getColumnIndex(CalendarContract.Events.TITLE)
@@ -185,7 +219,7 @@ object CalendarSyncUtil {
         val sdf = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
 
         while (it.moveToNext()) {
-          val title = if (titleIdx >= 0) it.getString(titleIdx) ?: "Imported Event" else "Imported Event"
+          val title = (if (titleIdx >= 0) it.getString(titleIdx) ?: "Imported Event" else "Imported Event").trim()
           val desc = if (descIdx >= 0) it.getString(descIdx) ?: "" else ""
 
           // Skip events exported by our app to prevent re-importing duplicates
@@ -198,10 +232,11 @@ object CalendarSyncUtil {
 
           importedList.add(
             com.example.data.model.HabitTask(
-              name = title,
+              name = title.ifBlank { "Imported Event" },
               targetDate = dateStr,
               noteText = desc.replace(APP_EVENT_TAG, "").trim(),
-              isDefault = false
+              isDefault = false,
+              isFromCalendar = true
             )
           )
         }

@@ -183,7 +183,7 @@ fun TrackerScreen(
             .fillMaxWidth()
             .padding(start = 0.dp, end = 12.dp, top = 4.dp, bottom = 2.dp),
           horizontalArrangement = Arrangement.Start,
-          verticalAlignment = Alignment.CenterVertically
+          verticalAlignment = Alignment.Top
         ) {
           IconButton(
             onClick = {

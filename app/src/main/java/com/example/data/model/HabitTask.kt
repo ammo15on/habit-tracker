@@ -22,7 +22,8 @@ data class HabitTask(
   val isArchived: Boolean = false,
   val eventId: Long? = null,
   val isDeleted: Boolean = false,
-  val deletedAt: Long = 0L
+  val deletedAt: Long = 0L,
+  val isFromCalendar: Boolean = false
 ) {
   fun isRepeatingOn(dayOfWeekIndex: Int): Boolean {
     return (repeatDaysMask and (1 shl dayOfWeekIndex)) != 0

@@ -1,13 +1,14 @@
-# Habit & Study Tracker (Android) - v7.8
+# Habit & Study Tracker (Android) - v7.9
 
-A modern, offline-first Android application built with **Kotlin** and **Jetpack Compose (Material Design 3)** for daily habit tracking, NEET preparation schedules, interactive time tracking, syllabus completion, home screen widgets, progressive AI study coaching, robust voice assistant intent parsing, organized study notes with Recycle Bin, and productivity analytics.
+A modern, offline-first Android application built with **Kotlin** and **Jetpack Compose (Material Design 3)** for daily habit tracking, NEET preparation schedules, interactive time tracking, syllabus completion, home screen widgets, enhanced offline On-Device AI insights, robust voice assistant intent parsing, organized study notes with fuzzy search & highlighting, and productivity analytics.
 
 ---
 
-## 📱 Pre-Built APKs (v7.8 & Version History)
+## 📱 Pre-Built APKs (v7.9 & Version History)
 
 The compiled Android application packages are available directly in the repository, preserving all historical releases:
-- **v7.8 Latest Release (Edge-to-Edge Chrome, Simultaneous Bar Hide, Snapshot Cache, AI Overrides & Voice Sync)**: [`apk/habit-tracker-v7.8.apk`](apk/habit-tracker-v7.8.apk)
+- **v7.9 Latest Release (Calendar Sync Separation, Offline AI Analysis Sheet, Multi-Line Notification, Unified Hamburger, Larger Tab Headings & Notes Fuzzy Search)**: [`apk/habit-tracker-v7.9.apk`](apk/habit-tracker-v7.9.apk)
+- **v7.8 Release (Edge-to-Edge Chrome, Simultaneous Bar Hide, Snapshot Cache, AI Overrides & Voice Sync)**: [`apk/habit-tracker-v7.8.apk`](apk/habit-tracker-v7.8.apk)
 - **v7.7 Release (Unified Timeline, Month Selector, Inline Headers, Floating Nav & Task Sync)**: [`apk/habit-tracker-v7.7.apk`](apk/habit-tracker-v7.7.apk)
 - **v7.6 Release (Instant App Opening, Lag-Free Tabs, Stopwatch Notification & Themed Pills)**: [`apk/habit-tracker-v7.6.apk`](apk/habit-tracker-v7.6.apk)
 - **v7.5 Release**: [`apk/habit-tracker-v7.5.apk`](apk/habit-tracker-v7.5.apk)
@@ -31,7 +32,31 @@ The compiled Android application packages are available directly in the reposito
 - **Debug/Signed APK Output**: `app/build/outputs/apk/debug/app-debug.apk`
 - **Compatibility**: Android 7.0+ (API level 24+)
 - **Architecture**: Universal APK
-- **Version**: `7.8` (Version Code 22)
+- **Version**: `7.9` (Version Code 23)
+
+---
+
+## 🚀 Release v7.9 - Calendar Sync Separation, Enhanced On-Device AI, Multi-Line Notifications, Notes Fuzzy Search & UI Alignment
+
+Built as the successor to **v7.8** with updated **v7.9** version badge in Settings & Hub:
+
+### 1. Calendar Sync Management & User-Only AI Task Allocations
+- **Clean Imported vs. User Task Tracking**: Added non-destructive Room DB v17 column `isFromCalendar` (plus backup archive support) so phone calendar imports never mix with user-created study tasks or get re-exported back to the device calendar.
+- **Separate Removal Controls**: Split Calendar Sync cleanup in Settings & Hub into two buttons—**Remove Exported Events from Phone Calendar** and **Remove Imported Calendar Tasks from App**—with live counts for user tasks vs. imported events, cleaning up Tracker, Planner, Analytics, and disk snapshots.
+- **AI Task Allocations Popup Enhancements**: Excluded imported phone calendar events completely, displayed task dates, and added a **Go to Task's Day** button alongside persistent subject category overrides.
+
+### 2. Offline On-Device AI Insights (Cloud AI & Chat Removed)
+- **100% On-Device Analysis**: Removed Cloud AI calls, model toggles, and chat history UI from Analytics in favor of an upgraded offline `OnDeviceAiEngine`.
+- **12 Preset Analyses + Popup Sheet**: Tapping any curated or live-personalized prompt (Readiness Score 0–100, linear mock trend & 650+ gap, subject time balance vs. 50/25/25 NEET weightage, chapter priority ranker, PYQ/Ex/A&R/NCERT audit, spaced repetition queue, rating correlation, 7-day plan, and subject playbooks) opens a full structured analysis report in a bottom sheet.
+
+### 3. Notification, Header & Tab Heading Optimizations
+- **Full Multi-Line Task Name in Notification**: Re-laid out the expanded stopwatch notification so long task names wrap cleanly at full width without truncation while keeping the collapsed view compact.
+- **Unified Hamburger Placement & Drawer**: Aligned hamburger position, padding, size (`48.dp`), and top alignment identically across Tracker, Planner, and NEET/Analytics, with all three triggering the same shared drawer.
+- **Larger Timeline / NEET / Analytics Headings**: Removed restrictive default inner `Tab` horizontal padding so all three tab headings and icons render noticeably larger, bolder, and cleanly on a single line.
+
+### 4. Notes Fuzzy Search & Match Highlighting
+- **Typo-Tolerant Search**: Added bounded Damerau-Levenshtein fuzzy search (`NotesFuzzySearch`) allowing 1–2 typos (0 for 1–2 chars, 1 for 3–5 chars, 2 for 6+ chars) across titles, folders, and note content on a background thread.
+- **Exact & Close-Match Highlighting**: Exact matches rank first with stronger inline highlights; fuzzy matches rank below with softer highlights, snippets, and a *Close match* badge.
 
 ---
 
@@ -311,7 +336,8 @@ Built on the stable **v7.5** baseline with updated **v7.7** version badge in Set
 
 ```
 ├── apk/
-│   ├── habit-tracker-v7.8.apk    # Latest v7.8 APK release
+│   ├── habit-tracker-v7.9.apk    # Latest v7.9 APK release
+│   ├── habit-tracker-v7.8.apk    # Historical v7.8 APK
 │   ├── habit-tracker-v7.7.apk    # Historical v7.7 APK
 │   ├── habit-tracker-v7.6.apk    # Historical v7.6 APK
 │   ├── habit-tracker-v7.5.apk    # Historical v7.5 APK

@@ -1123,12 +1123,13 @@ class HabitViewModel(
   )
 
   // Subject Time Breakdown (Physics, Chemistry, Botany, Zoology, General Habits)
-  // Respects user manual overrides first, falling back to on-device semantic classification
+  // Excludes phone calendar imported events so analytics reflect only user-created study tasks.
   val subjectTimeBreakdown: StateFlow<List<SubjectTimeBreakdown>> = combine(
     allTasksFlow,
     effectiveLogsFlow,
     taskSubjectOverrides
   ) { tasks, logs, overrides ->
+    val userTasks = tasks.filter { !it.isFromCalendar }
     val logsByTask = logs.groupBy { it.taskId }
     var physicsSecs = 0L
     var chemistrySecs = 0L
@@ -1136,7 +1137,7 @@ class HabitViewModel(
     var zoologySecs = 0L
     var habitsSecs = 0L
 
-    for (task in tasks) {
+    for (task in userTasks) {
       val taskLogs = logsByTask[task.id] ?: emptyList()
       val totalSecs = taskLogs.sumOf { it.timeSpentSeconds }
       val category = resolveSubjectCategory(task.name, task.noteText, overrides)
@@ -1166,31 +1167,38 @@ class HabitViewModel(
     initialValue = cachedSubjectBreakdown
   )
 
-  // AI-decided Task Subject Attributions: sorted with most recent tasks on top
+  // AI-decided Task Subject Attributions: user-created tasks only, sorted with most recent tasks on top
   val taskSubjectAttributions: StateFlow<List<TaskSubjectAttribution>> = combine(
     allTasksFlow,
     effectiveLogsFlow,
     taskSubjectOverrides
   ) { tasks, logs, overrides ->
     val logsByTask = logs.groupBy { it.taskId }
-    tasks.map { task ->
-      val taskLogs = logsByTask[task.id] ?: emptyList()
-      val totalSecs = taskLogs.sumOf { it.timeSpentSeconds }
-      val latestDate = taskLogs.maxOfOrNull { it.date } ?: task.targetDate ?: ""
-      val category = resolveSubjectCategory(task.name, task.noteText, overrides)
-      Triple(
-        latestDate,
-        task.id,
-        TaskSubjectAttribution(
-          taskId = task.id,
-          taskName = task.name,
-          subject = category.displayName,
-          timeSpentSeconds = totalSecs,
-          formattedTime = DateUtils.formatTime(totalSecs),
-          colorHex = category.colorHex
+    tasks
+      .filter { !it.isFromCalendar }
+      .map { task ->
+        val taskLogs = logsByTask[task.id] ?: emptyList()
+        val totalSecs = taskLogs.sumOf { it.timeSpentSeconds }
+        val latestDate = taskLogs.maxOfOrNull { it.date }
+          ?: task.targetDate?.takeIf { it.isNotBlank() }
+          ?: task.targetDates?.split(",")?.map { it.trim() }?.filter { it.isNotBlank() }?.maxOrNull()
+          ?: task.startDate?.takeIf { it.isNotBlank() }
+          ?: DateUtils.today()
+        val category = resolveSubjectCategory(task.name, task.noteText, overrides)
+        Triple(
+          latestDate,
+          task.id,
+          TaskSubjectAttribution(
+            taskId = task.id,
+            taskName = task.name,
+            subject = category.displayName,
+            timeSpentSeconds = totalSecs,
+            formattedTime = DateUtils.formatTime(totalSecs),
+            colorHex = category.colorHex,
+            taskDate = latestDate
+          )
         )
-      )
-    }
+      }
       .sortedWith(
         compareByDescending<Triple<String, Long, TaskSubjectAttribution>> { it.first }
           .thenByDescending { it.second }
@@ -1201,6 +1209,16 @@ class HabitViewModel(
     started = SharingStarted.Eagerly,
     initialValue = cachedTaskAttributions
   )
+
+  val userTasksCount: StateFlow<Int> = allTasksFlow
+    .map { list -> list.count { !it.isFromCalendar && !it.isDeleted } }
+    .distinctUntilChanged()
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+  val importedCalendarTasksCount: StateFlow<Int> = allTasksFlow
+    .map { list -> list.count { it.isFromCalendar && !it.isDeleted } }
+    .distinctUntilChanged()
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
   init {
     // Persist Timeline snapshots off main thread strictly after all analytics StateFlows are initialized
@@ -1242,283 +1260,59 @@ class HabitViewModel(
       subjectTimeBreakdown
         .debounce(350L)
         .collect { items ->
-          if (items.isNotEmpty()) snapshotCache?.saveSubjectBreakdown(items)
+          snapshotCache?.saveSubjectBreakdown(items)
         }
     }
     viewModelScope.launch(Dispatchers.IO) {
       taskSubjectAttributions
         .debounce(350L)
         .collect { items ->
-          if (items.isNotEmpty()) snapshotCache?.saveTaskAttributions(items)
+          snapshotCache?.saveTaskAttributions(items)
         }
     }
   }
 
-  // AI Chat and Analytics Assistant
-  private val suggestionsRefreshTrigger = MutableStateFlow(0)
-
-  fun refreshSuggestions() {
-    suggestionsRefreshTrigger.value += 1
-  }
-
-  val aiChatMessages: StateFlow<List<AiChatMessage>> = repository.allAiChats
-    .map { entities ->
-      val mapped = entities.map { entity ->
-        AiChatMessage(
-          id = entity.id,
-          role = entity.role,
-          text = entity.text,
-          timestamp = entity.timestamp,
-          isError = entity.isError,
-          modelMode = if (entity.isCloud) "cloud" else "on_device",
-          isPinned = entity.isPinned
-        )
-      }
-      if (mapped.isEmpty()) {
-        listOf(
-          AiChatMessage(
-            role = "model",
-            text = "👋 Hello! I am your AI NEET Mentor & Analytics Coach.\n\nI can analyze your logged study hours, time percentage allocations, mock test score trends, NCERT chapter revisions, and PYQ progress. Ask me anything like:\n• \"Which chapters am I struggling with?\"\n• \"How much time in hours and percentage have I spent on Physics vs Bio?\"\n• \"How to approach Organic Chemistry mechanisms without forgetting?\"\n• \"What is the best active recall strategy for NEET Biology?\"",
-            timestamp = 0L // oldest to stay at the very bottom
-          )
-        )
-      } else {
-        mapped + AiChatMessage(
-          role = "model",
-          text = "👋 Hello! I am your AI NEET Mentor & Analytics Coach.\n\nI can analyze your logged study hours, time percentage allocations, mock test score trends, NCERT chapter revisions, and PYQ progress. Ask me anything like:\n• \"Which chapters am I struggling with?\"\n• \"How much time in hours and percentage have I spent on Physics vs Bio?\"\n• \"How to approach Organic Chemistry mechanisms without forgetting?\"\n• \"What is the best active recall strategy for NEET Biology?\"",
-          timestamp = 0L // oldest to stay at the very bottom
-        )
-      }
-    }.flowOn(Dispatchers.Default).stateIn(
-      scope = viewModelScope,
-      started = SharingStarted.WhileSubscribed(5000),
-      initialValue = emptyList()
-    )
-
-  val isAiLoading = MutableStateFlow(false)
-  private val _fallbackAiChatDraft = MutableStateFlow("")
-  val aiChatDraft: StateFlow<String> =
-    themePreferences?.aiChatDraft ?: _fallbackAiChatDraft.asStateFlow()
-
-  fun setAiChatDraft(draft: String) {
-    if (themePreferences != null) {
-      themePreferences.setAiChatDraft(draft)
-    } else {
-      _fallbackAiChatDraft.value = draft
-    }
-  }
-
-  // Dynamic AI Suggestions (Universal + Personalized from actual student data)
-  val dynamicAiSuggestions: StateFlow<List<String>> = combine(
+  // Enhanced On-Device AI Preset Analysis Engine (100% offline, no cloud calls or chat history UI)
+  val aiPresetQuestions: StateFlow<List<com.example.util.AiPresetQuestion>> = combine(
     allNeetChapters,
     allNeetScores,
     subjectTimeBreakdown,
-    daysAnalytics,
-    suggestionsRefreshTrigger
-  ) { chapters, scores, subjectTimes, days, trigger ->
-    val list = mutableListOf<String>()
-
-    // 1. Personalized Suggestions from Chapters:
-    val incompleteChapters = chapters.filter { !it.isCompleted }
-    if (incompleteChapters.isNotEmpty()) {
-      val sample = incompleteChapters.firstOrNull()
-      if (sample != null) {
-        list.add("How to finish \"${sample.name}\" (${sample.subject}) quickly?")
-      }
-    }
-    val unrevisedChapters = chapters.filter { it.isCompleted && !it.isRevisionDone }
-    if (unrevisedChapters.isNotEmpty()) {
-      list.add("Spaced repetition schedule for ${unrevisedChapters.size} completed chapters")
-    }
-
-    // 2. Personalized Suggestions from Scores:
-    if (scores.isNotEmpty()) {
-      val latest = scores.maxByOrNull { it.date }
-      if (latest != null) {
-        list.add("My latest mock score is ${latest.totalScore}/720. How to score 650+?")
-        val subjects = listOf("Physics" to latest.physicsScore, "Chemistry" to latest.chemistryScore, "Botany" to latest.botanyScore, "Zoology" to latest.zoologyScore)
-        val lowestSub = subjects.minByOrNull { it.second }
-        if (lowestSub != null) {
-          list.add("Improve ${lowestSub.first} marks from ${lowestSub.second}/180")
-        }
-      }
-    }
-
-    // 3. Personalized Suggestions from Time Breakdown:
-    val lowTimeSubject = subjectTimes.filter { it.name != "Habits & Tasks" }.minByOrNull { it.percentage }
-    if (lowTimeSubject != null && lowTimeSubject.percentage < 25f && lowTimeSubject.seconds > 0L) {
-      list.add("Balance study hours for ${lowTimeSubject.name} (${String.format(Locale.getDefault(), "%.0f", lowTimeSubject.percentage)}% total)")
-    }
-
-    // 4. Universal High-Yield NEET suggestions:
-    list.add("Analyze my NEET readiness & weekly consistency")
-    list.add("Top high-yield NCERT Biology topics to revise")
-    list.add("Physics formula memorization & problem-solving strategy")
-    list.add("How to avoid negative marking in mock tests?")
-
-    val uniqueList = list.distinct()
-    // Implement smart shuffling or rotation on trigger to keep suggestions active and dynamic!
-    if (trigger > 0 && uniqueList.size > 2) {
-      val shuffled = uniqueList.shuffled(java.util.Random(trigger.toLong()))
-      shuffled.take(4)
-    } else {
-      uniqueList.take(4)
-    }
+    yearDaysAnalytics
+  ) { chapters, scores, subjectTimes, days ->
+    com.example.util.OnDeviceAiEngine.buildPresetQuestions(
+      chapters = chapters,
+      testScores = scores,
+      subjectTimes = subjectTimes,
+      days = days
+    )
   }.flowOn(Dispatchers.Default).stateIn(
     scope = viewModelScope,
     started = SharingStarted.WhileSubscribed(5000),
-    initialValue = listOf(
-      "Analyze my NEET readiness & weekly consistency",
-      "Top high-yield NCERT Biology topics to revise",
-      "Physics formula memorization & problem-solving strategy",
-      "Spaced repetition schedule for completed chapters"
+    initialValue = com.example.util.OnDeviceAiEngine.buildPresetQuestions(
+      chapters = emptyList(),
+      testScores = emptyList(),
+      subjectTimes = cachedSubjectBreakdown,
+      days = cachedYearDays
     )
   )
 
-  fun sendAiQuestion(userQuestion: String, askCloud: Boolean = false) {
-    if (userQuestion.isBlank() || isAiLoading.value) return
-    val cleanQ = userQuestion.trim()
-    setAiChatDraft("")
-    isAiLoading.value = true
-
-    viewModelScope.launch {
-      // 1. Insert user message to local Room DB
-      val userTime = System.currentTimeMillis()
-      repository.insertAiChat(
-        com.example.data.model.AiChatEntity(
-          role = "user",
-          text = cleanQ,
-          timestamp = userTime,
-          isCloud = askCloud
-        )
+  fun runOnDeviceAiPreset(
+    questionId: String,
+    onResult: (com.example.util.AiAnalysisReport) -> Unit
+  ) {
+    viewModelScope.launch(Dispatchers.Default) {
+      val report = com.example.util.OnDeviceAiEngine.generateAnalysisReport(
+        questionId = questionId,
+        chapters = allNeetChapters.value,
+        testScores = allNeetScores.value,
+        subjectTimes = subjectTimeBreakdown.value,
+        days = yearDaysAnalytics.value,
+        taskAttributions = taskSubjectAttributions.value
       )
-
-      // 2. Generate response (either on-device or cloud)
-      val responseText = if (askCloud) {
-        val contextString = buildStudyContext()
-        val currentHistory = aiChatMessages.value
-        com.example.util.GeminiAiService.askGemini(cleanQ, contextString, currentHistory)
-      } else {
-        // On-Device Model
-        val tasks = allTasks.value
-        val logs = allLogs.value
-        val ratings = allRatings.value
-        val planned = allPlannedTasks.value
-        val chapters = allNeetChapters.value
-        val scores = allNeetScores.value
-        val tallies = allNeetTallyCounters.value
-        val subjectTimes = subjectTimeBreakdown.value
-        // Simulate a slight on-device computation delay (600ms) for realistic feel
-        delay(600)
-        com.example.util.OnDeviceModelEngine.generateResponse(
-          question = cleanQ,
-          tasks = tasks,
-          logs = logs,
-          ratings = ratings,
-          plannedTasks = planned,
-          chapters = chapters,
-          scores = scores,
-          tallies = tallies,
-          subjectTimes = subjectTimes
-        )
+      kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+        onResult(report)
       }
-
-      // 3. Insert model response to local Room DB
-      repository.insertAiChat(
-        com.example.data.model.AiChatEntity(
-          role = "model",
-          text = responseText,
-          timestamp = System.currentTimeMillis(),
-          isCloud = askCloud
-        )
-      )
-
-      isAiLoading.value = false
-      refreshSuggestions()
     }
-  }
-
-  fun clearAiChat() {
-    viewModelScope.launch {
-      repository.clearAiChatHistory()
-      refreshSuggestions()
-    }
-  }
-
-  fun deleteAiChatMessage(id: Long) {
-    viewModelScope.launch {
-      repository.deleteAiChatById(id)
-      refreshSuggestions()
-    }
-  }
-
-  fun deleteAiChatMessages(ids: Set<Long>) {
-    viewModelScope.launch {
-      repository.deleteAiChatsByIds(ids.toList())
-      refreshSuggestions()
-    }
-  }
-
-  fun togglePinAiChatMessage(id: Long, currentPinned: Boolean) {
-    viewModelScope.launch {
-      repository.setAiChatPinned(id, !currentPinned)
-    }
-  }
-
-  fun buildStudyContext(): String {
-    val scores = allNeetScores.value
-    val chapters = allNeetChapters.value
-    val tallies = allNeetTallyCounters.value
-    val subjectTimes = subjectTimeBreakdown.value
-    val totalTime = tasksForSelectedDate.value.sumOf { it.timeSpentSeconds }
-
-    val sb = StringBuilder()
-    sb.appendLine("=== STUDENT STUDY METRICS & PROFILE ===")
-
-    // Time dedication breakdown
-    sb.appendLine("\n--- Study Time Dedication (Hours & %) ---")
-    subjectTimes.forEach { sub ->
-      val hours = sub.seconds / 3600.0
-      val hoursStr = String.format(Locale.getDefault(), "%.1fh", hours)
-      sb.appendLine("• ${sub.name}: $hoursStr (${DateUtils.formatTime(sub.seconds)}) -> ${String.format(Locale.getDefault(), "%.1f", sub.percentage)}%")
-    }
-
-    // NEET Chapter Progress
-    sb.appendLine("\n--- NEET Chapters Completion (Total: ${chapters.size}) ---")
-    val completedCount = chapters.count { it.isCompleted }
-    val pyqCount = chapters.count { it.isPyqDone }
-    val revCount = chapters.count { it.isRevisionDone }
-    sb.appendLine("• Completed Chapters: $completedCount / ${chapters.size}")
-    sb.appendLine("• PYQs Solved Chapters: $pyqCount / ${chapters.size}")
-    sb.appendLine("• Revised Chapters: $revCount / ${chapters.size}")
-
-    val pendingChapters = chapters.filter { !it.isCompleted }.take(10).map { "${it.name} (${it.subject})" }
-    if (pendingChapters.isNotEmpty()) {
-      sb.appendLine("• Sample Incomplete Chapters: ${pendingChapters.joinToString(", ")}")
-    }
-
-    // Mock Test Scores
-    sb.appendLine("\n--- Mock Test Performance (Recent Tests: ${scores.size}) ---")
-    if (scores.isEmpty()) {
-      sb.appendLine("• No mock tests logged yet.")
-    } else {
-      scores.takeLast(5).forEach { sc ->
-        sb.appendLine("• Test '${sc.testName}' on ${sc.date}: Total=${sc.totalScore}/720 (Physics=${sc.physicsScore}/180, Chem=${sc.chemistryScore}/180, Botany=${sc.botanyScore}/180, Zoology=${sc.zoologyScore}/180)")
-      }
-      val avgTotal = scores.map { it.totalScore }.average().toInt()
-      val avgPhysics = scores.map { it.physicsScore }.average().toInt()
-      val avgChem = scores.map { it.chemistryScore }.average().toInt()
-      val avgBio = scores.map { it.botanyScore + it.zoologyScore }.average().toInt()
-      sb.appendLine("• Averages: Total=$avgTotal/720 | Physics=$avgPhysics/180 | Chem=$avgChem/180 | Bio=$avgBio/360")
-    }
-
-    // Tally Counters
-    sb.appendLine("\n--- Tally Counters & Practice Goals ---")
-    tallies.forEach { t ->
-      sb.appendLine("• ${t.title}: ${t.count} / ${t.target} ${t.unit}")
-    }
-
-    return sb.toString()
   }
 
   // Navigation across days
@@ -2513,8 +2307,8 @@ class HabitViewModel(
     viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
       val context = appContext
       if (context != null) {
-        val tasksList = repository.allTasks.first()
-        val count = CalendarSyncUtil.syncAllTasksToDeviceCalendar(context, tasksList)
+        val userTasksOnly = repository.allTasks.first().filter { !it.isFromCalendar && !it.isDeleted }
+        val count = CalendarSyncUtil.syncAllTasksToDeviceCalendar(context, userTasksOnly)
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
           onResult(count)
         }
@@ -2524,7 +2318,7 @@ class HabitViewModel(
     }
   }
 
-  fun removeAllCalendarSync(onResult: (Int) -> Unit) {
+  fun removeAllExportedCalendarEvents(onResult: (Int) -> Unit) {
     viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
       val context = appContext
       if (context != null) {
@@ -2538,6 +2332,56 @@ class HabitViewModel(
     }
   }
 
+  fun removeAllCalendarSync(onResult: (Int) -> Unit) = removeAllExportedCalendarEvents(onResult)
+
+  fun removeAllImportedCalendarTasks(onResult: (Int) -> Unit) {
+    viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+      val context = appContext
+      val flaggedTasks = repository.getCalendarImportedTasksDirect()
+      val removedKeys = flaggedTasks.mapNotNull { t ->
+        t.targetDate?.let { t.name.trim().lowercase(Locale.US) to it }
+      }.toMutableSet()
+
+      var removedCount = repository.deleteAllCalendarImportedTasks()
+
+      // Also safely remove legacy untagged imports (created before v7.9 isFromCalendar flag)
+      // strictly when they match a non-app event currently on the device calendar AND have 0 logged time.
+      if (context != null) {
+        val deviceKeys = CalendarSyncUtil.queryAllDeviceCalendarEventKeys(context)
+        if (deviceKeys.isNotEmpty()) {
+          val remaining = repository.allTasks.first()
+          val allLogsMap = repository.allLogs.first().groupBy { it.taskId }
+          for (task in remaining) {
+            if (task.isFromCalendar || task.isDefault || task.eventId != null) continue
+            val tDate = task.targetDate ?: continue
+            val key = task.name.trim().lowercase(Locale.US) to tDate
+            val hasLoggedTime = (allLogsMap[task.id]?.sumOf { it.timeSpentSeconds } ?: 0L) > 0L
+            if (deviceKeys.contains(key) && !hasLoggedTime) {
+              repository.deleteTaskById(task.id)
+              removedKeys.add(key)
+              removedCount++
+            }
+          }
+        }
+      }
+
+      // Remove matching synced PlannedTasks so Planner stays in sync
+      if (removedKeys.isNotEmpty()) {
+        val planned = repository.allPlannedTasks.first()
+        for (p in planned) {
+          val key = p.title.trim().lowercase(Locale.US) to p.date
+          if (removedKeys.contains(key)) {
+            repository.deletePlannedTaskById(p.id)
+          }
+        }
+      }
+
+      kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+        onResult(removedCount)
+      }
+    }
+  }
+
   fun importCalendarEvents(onResult: (Int) -> Unit) {
     viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
       val context = appContext
@@ -2547,11 +2391,17 @@ class HabitViewModel(
         var count = 0
         for (t in imported) {
           val alreadyExists = existingTasks.any {
-            it.name.equals(t.name, ignoreCase = true) &&
+            !it.isDeleted &&
+              it.name.equals(t.name, ignoreCase = true) &&
               (it.targetDate == t.targetDate || (it.targetDate == null && t.targetDate == null))
           }
           if (!alreadyExists) {
-            repository.insertTask(name = t.name, targetDate = t.targetDate, noteText = t.noteText)
+            repository.insertTask(
+              name = t.name,
+              targetDate = t.targetDate,
+              noteText = t.noteText,
+              isFromCalendar = true
+            )
             count++
           }
         }

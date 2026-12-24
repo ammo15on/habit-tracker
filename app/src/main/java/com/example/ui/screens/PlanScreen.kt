@@ -163,9 +163,9 @@ fun PlanScreen(
           modifier = Modifier
             .fillMaxWidth()
             .background(Color.Transparent)
-            .padding(start = 0.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
+            .padding(start = 0.dp, end = 12.dp, top = 4.dp, bottom = 2.dp),
           horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically
+          verticalAlignment = Alignment.Top
         ) {
           Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(

@@ -102,7 +102,14 @@ import coil.compose.AsyncImage
 import com.example.data.model.NeetChapter
 import com.example.data.model.NoteAttachment
 import com.example.data.model.NoteEntity
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.text.AnnotatedString
 import com.example.ui.HabitViewModel
+import com.example.util.NoteMatchTier
+import com.example.util.NoteSearchResult
+import com.example.util.NotesFuzzySearch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import com.example.ui.components.ImageLightboxDialog
 import com.example.ui.components.PdfViewerDialog
 import com.example.util.NoteMediaUtils
@@ -388,26 +395,53 @@ fun FullScreenNotesHubDialog(
 
                 val trimmedQuery = searchQuery.trim()
                 if (trimmedQuery.isNotBlank() && selectedChapterName == null) {
-                  val matchingNotes = activeNotes.filter { n ->
-                    val matchesFolder = selectedSubject == null || n.subject.equals(selectedSubject, ignoreCase = true)
-                    val matchesText = n.title.contains(trimmedQuery, ignoreCase = true) ||
-                      n.content.contains(trimmedQuery, ignoreCase = true) ||
-                      n.subject.contains(trimmedQuery, ignoreCase = true) ||
-                      n.chapterName.contains(trimmedQuery, ignoreCase = true)
-                    matchesFolder && matchesText
+                  val folderFilteredNotes = remember(activeNotes, selectedSubject) {
+                    if (selectedSubject == null) activeNotes
+                    else activeNotes.filter { it.subject.equals(selectedSubject, ignoreCase = true) }
                   }
+                  val searchResults by produceState(
+                    initialValue = emptyList<NoteSearchResult>(),
+                    key1 = folderFilteredNotes,
+                    key2 = trimmedQuery
+                  ) {
+                    delay(120L)
+                    value = withContext(Dispatchers.Default) {
+                      NotesFuzzySearch.search(folderFilteredNotes, trimmedQuery)
+                    }
+                  }
+                  val hasFuzzyMatches = remember(searchResults) {
+                    searchResults.any { it.matchTier == NoteMatchTier.FUZZY }
+                  }
+                  val exactBgColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+                  val exactTextColor = MaterialTheme.colorScheme.onPrimaryContainer
+                  val fuzzyBgColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f)
+                  val fuzzyTextColor = MaterialTheme.colorScheme.onTertiaryContainer
+
                   LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 88.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                   ) {
                     item {
-                      Text(
-                        text = "Search Results (${matchingNotes.size})",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                      )
+                      Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                      ) {
+                        Text(
+                          text = "Search Results (${searchResults.size})",
+                          style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                        )
+                        if (hasFuzzyMatches) {
+                          Text(
+                            text = "• includes close matches",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                          )
+                        }
+                      }
                     }
-                    if (matchingNotes.isEmpty()) {
+                    if (searchResults.isEmpty()) {
                       item {
                         EmptyNotesCard(
                           title = "No matching notes",
@@ -415,10 +449,46 @@ fun FullScreenNotesHubDialog(
                         )
                       }
                     } else {
-                      items(matchingNotes, key = { it.id }) { note ->
+                      items(searchResults, key = { it.note.id }) { res ->
+                        val note = res.note
+                        val titleAnnotated = if (note.title.isNotBlank() && res.titleSpans.isNotEmpty()) {
+                          NotesFuzzySearch.buildHighlightedAnnotatedString(
+                            text = note.title,
+                            spans = res.titleSpans,
+                            exactBackgroundColor = exactBgColor,
+                            exactTextColor = exactTextColor,
+                            fuzzyBackgroundColor = fuzzyBgColor,
+                            fuzzyTextColor = fuzzyTextColor
+                          )
+                        } else null
+                        val contentAnnotated = if (res.contentSnippet.isNotBlank() && res.contentSpans.isNotEmpty()) {
+                          NotesFuzzySearch.buildHighlightedAnnotatedString(
+                            text = res.contentSnippet,
+                            spans = res.contentSpans,
+                            exactBackgroundColor = exactBgColor,
+                            exactTextColor = exactTextColor,
+                            fuzzyBackgroundColor = fuzzyBgColor,
+                            fuzzyTextColor = fuzzyTextColor
+                          )
+                        } else null
+                        val folderAnnotated = if (res.folderLabel.isNotBlank() && res.folderSpans.isNotEmpty()) {
+                          NotesFuzzySearch.buildHighlightedAnnotatedString(
+                            text = res.folderLabel,
+                            spans = res.folderSpans,
+                            exactBackgroundColor = exactBgColor,
+                            exactTextColor = exactTextColor,
+                            fuzzyBackgroundColor = fuzzyBgColor,
+                            fuzzyTextColor = fuzzyTextColor
+                          )
+                        } else null
+
                         NoteListCard(
                           note = note,
                           showFolderBadge = true,
+                          highlightedTitle = titleAnnotated,
+                          highlightedContent = contentAnnotated,
+                          highlightedFolder = folderAnnotated,
+                          isFuzzyMatch = res.matchTier == NoteMatchTier.FUZZY,
                           onOpen = { editingNote = note },
                           onLongClick = { noteActionTarget = note },
                           onDelete = { viewModel.deleteNote(note) },
@@ -1704,6 +1774,10 @@ private fun NoteListCard(
   note: NoteEntity,
   showFolderBadge: Boolean,
   expandedPreview: Boolean = false,
+  highlightedTitle: AnnotatedString? = null,
+  highlightedContent: AnnotatedString? = null,
+  highlightedFolder: AnnotatedString? = null,
+  isFuzzyMatch: Boolean = false,
   onOpen: () -> Unit,
   onLongClick: () -> Unit = {},
   onDelete: () -> Unit,
@@ -1740,26 +1814,68 @@ private fun NoteListCard(
         verticalAlignment = Alignment.CenterVertically
       ) {
         Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = note.title.ifBlank { "Untitled Note" },
-            fontWeight = FontWeight.Bold,
-            fontSize = 15.sp,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-          )
-          if (showFolderBadge) {
-            val badge = when {
-              note.subject.isBlank() -> "Normal Note"
-              note.chapterName.isBlank() -> note.subject
-              else -> "${note.subject} › ${note.chapterName}"
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+          ) {
+            if (highlightedTitle != null) {
+              Text(
+                text = highlightedTitle,
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+              )
+            } else {
+              Text(
+                text = note.title.ifBlank { "Untitled Note" },
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+              )
             }
-            Text(
-              text = badge,
-              fontSize = 11.sp,
-              fontWeight = FontWeight.SemiBold,
-              color = if (note.subject.isBlank()) MaterialTheme.colorScheme.primary else subjectAccentColor(note.subject)
-            )
+            if (isFuzzyMatch) {
+              Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f)
+              ) {
+                Text(
+                  text = "Close match",
+                  fontSize = 9.5.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  color = MaterialTheme.colorScheme.onTertiaryContainer,
+                  modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                )
+              }
+            }
+          }
+          if (showFolderBadge) {
+            val badgeColor = if (note.subject.isBlank()) MaterialTheme.colorScheme.primary else subjectAccentColor(note.subject)
+            if (highlightedFolder != null) {
+              Text(
+                text = highlightedFolder,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = badgeColor
+              )
+            } else {
+              val badge = when {
+                note.subject.isBlank() -> "Normal Note"
+                note.chapterName.isBlank() -> note.subject
+                else -> "${note.subject} › ${note.chapterName}"
+              }
+              Text(
+                text = badge,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = badgeColor
+              )
+            }
           }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1771,13 +1887,23 @@ private fun NoteListCard(
       }
 
       if (note.content.isNotBlank()) {
-        Text(
-          text = note.content,
-          fontSize = 13.sp,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = if (expandedPreview) 8 else 3,
-          overflow = TextOverflow.Ellipsis
-        )
+        if (highlightedContent != null) {
+          Text(
+            text = highlightedContent,
+            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = if (expandedPreview) 8 else 3,
+            overflow = TextOverflow.Ellipsis
+          )
+        } else {
+          Text(
+            text = note.content,
+            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = if (expandedPreview) 8 else 3,
+            overflow = TextOverflow.Ellipsis
+          )
+        }
       }
 
       if (images.isNotEmpty()) {

@@ -260,7 +260,7 @@ private fun HamburgerMainMenuScreen(
                 .padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
               Text(
-                "v7.8",
+                "v7.9",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
@@ -1814,8 +1814,10 @@ private fun CalendarSyncFullScreenPage(
   viewModel: HabitViewModel,
   onBack: () -> Unit
 ) {
-  var statusMessage by remember { mutableStateOf("Manage two-way sync between your app tasks and device phone calendar.") }
+  var statusMessage by remember { mutableStateOf("Manage two-way sync between your app tasks and device phone calendar. Imported phone events are kept separate from AI Task Allocations.") }
   var isProcessing by remember { mutableStateOf(false) }
+  val userTasksCount by viewModel.userTasksCount.collectAsStateWithLifecycle()
+  val importedCalendarCount by viewModel.importedCalendarTasksCount.collectAsStateWithLifecycle()
 
   Scaffold(
     topBar = {
@@ -1837,7 +1839,7 @@ private fun CalendarSyncFullScreenPage(
         .padding(padding)
         .padding(16.dp)
         .verticalScroll(rememberScrollState()),
-      verticalArrangement = Arrangement.spacedBy(14.dp)
+      verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
       Card(
         modifier = Modifier.fillMaxWidth(),
@@ -1852,68 +1854,127 @@ private fun CalendarSyncFullScreenPage(
           }
           Spacer(modifier = Modifier.height(8.dp))
           Text(statusMessage, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f))
+          Spacer(modifier = Modifier.height(10.dp))
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            Surface(
+              modifier = Modifier.weight(1f),
+              shape = RoundedCornerShape(10.dp),
+              color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
+            ) {
+              Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                Text("User Tasks", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
+                Text("$userTasksCount", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+              }
+            }
+            Surface(
+              modifier = Modifier.weight(1f),
+              shape = RoundedCornerShape(10.dp),
+              color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f)
+            ) {
+              Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                Text("Imported Events", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
+                Text("$importedCalendarCount", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
+              }
+            }
+          }
         }
       }
 
-      // 1. One-Click Sync All to Calendar
+      // 1. Export User Tasks to Phone Calendar
       Button(
         onClick = {
           isProcessing = true
           viewModel.syncAllTasksToCalendar { count ->
-            statusMessage = "Successfully synced $count tasks to phone calendar! ✓"
+            statusMessage = "Exported $count user-created tasks to phone calendar."
             isProcessing = false
           }
         },
         enabled = !isProcessing,
         modifier = Modifier
           .fillMaxWidth()
+          .heightIn(min = 48.dp)
           .testTag("sync_all_to_calendar_btn"),
         shape = RoundedCornerShape(14.dp)
       ) {
         Icon(Icons.Default.FileUpload, contentDescription = null)
         Spacer(modifier = Modifier.width(8.dp))
-        Text("One-Click Sync All Tasks to Phone Calendar")
+        Text("Export User Tasks to Phone Calendar")
       }
 
-      // 2. One-Click Import Calendar Events to App
+      // 2. Import Phone Calendar Events to App
       Button(
         onClick = {
           isProcessing = true
           viewModel.importCalendarEvents { count ->
-            statusMessage = "Successfully imported $count events from phone calendar into app! ✓"
+            statusMessage = "Imported $count new phone calendar events into your schedule. They are excluded from AI Task Allocations."
             isProcessing = false
           }
         },
         enabled = !isProcessing,
         modifier = Modifier
           .fillMaxWidth()
+          .heightIn(min = 48.dp)
           .testTag("import_calendar_to_app_btn"),
         shape = RoundedCornerShape(14.dp),
         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
       ) {
         Icon(Icons.Default.FileDownload, contentDescription = null)
         Spacer(modifier = Modifier.width(8.dp))
-        Text("One-Click Import Phone Calendar Events to App")
+        Text("Import Phone Calendar Events to App")
       }
 
-      // 3. One-Click Remove All Synced Events
+      Spacer(modifier = Modifier.height(4.dp))
+      Text(
+        text = "Cleanup Controls",
+        fontSize = 12.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+        modifier = Modifier.padding(horizontal = 4.dp)
+      )
+
+      // 3. Remove Exported Events from Phone Calendar
       OutlinedButton(
         onClick = {
           isProcessing = true
-          viewModel.removeAllCalendarSync { count ->
-            statusMessage = "Removed $count events from phone calendar. ✓"
+          viewModel.removeAllExportedCalendarEvents { count ->
+            statusMessage = "Removed $count exported app events from your phone calendar."
             isProcessing = false
           }
         },
         enabled = !isProcessing,
         modifier = Modifier
           .fillMaxWidth()
-          .testTag("remove_calendar_sync_btn"),
+          .heightIn(min = 48.dp)
+          .testTag("remove_exported_calendar_btn"),
         shape = RoundedCornerShape(14.dp)
       ) {
         Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
         Spacer(modifier = Modifier.width(8.dp))
-        Text("One-Click Remove All Synced Events from Phone Calendar", color = MaterialTheme.colorScheme.error)
+        Text("Remove Exported Events from Phone Calendar", color = MaterialTheme.colorScheme.error)
+      }
+
+      // 4. Remove Imported Calendar Tasks from App
+      OutlinedButton(
+        onClick = {
+          isProcessing = true
+          viewModel.removeAllImportedCalendarTasks { count ->
+            statusMessage = "Removed $count imported phone calendar tasks from Tracker, Planner & Analytics."
+            isProcessing = false
+          }
+        },
+        enabled = !isProcessing,
+        modifier = Modifier
+          .fillMaxWidth()
+          .heightIn(min = 48.dp)
+          .testTag("remove_imported_calendar_btn"),
+        shape = RoundedCornerShape(14.dp)
+      ) {
+        Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+        Spacer(modifier = Modifier.width(8.dp))
+        Text("Remove Imported Calendar Tasks from App", color = MaterialTheme.colorScheme.error)
       }
     }
   }

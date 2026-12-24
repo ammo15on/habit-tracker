@@ -92,8 +92,14 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Today
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -140,10 +146,12 @@ import androidx.compose.material.icons.filled.Insights
 import com.example.ui.theme.RatingAverageGrey
 import com.example.ui.theme.RatingBestGreen
 import com.example.ui.theme.RatingWorstBlack
+import com.example.util.AiAnalysisReport
+import com.example.util.AiPresetQuestion
 import com.example.util.DateUtils
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun DetailScreen(
   viewModel: HabitViewModel,
@@ -168,12 +176,9 @@ fun DetailScreen(
   val taskSubjectOverrides by viewModel.taskSubjectOverrides.collectAsStateWithLifecycle()
   val hasTimelineLoaded by viewModel.hasTimelineLoaded.collectAsStateWithLifecycle()
   val chapterButtons by viewModel.chapterButtons.collectAsStateWithLifecycle()
-  val aiChatMessages by viewModel.aiChatMessages.collectAsStateWithLifecycle()
-  val isAiLoading by viewModel.isAiLoading.collectAsStateWithLifecycle()
-  val aiSuggestions by viewModel.dynamicAiSuggestions.collectAsStateWithLifecycle()
-  val aiChatDraft by viewModel.aiChatDraft.collectAsStateWithLifecycle()
+  val aiPresetQuestions by viewModel.aiPresetQuestions.collectAsStateWithLifecycle()
 
-  var showHamburgerMenu by remember { mutableStateOf(false) }
+  var activeAiReport by remember { mutableStateOf<AiAnalysisReport?>(null) }
   var taskAttributionToCategorize by remember { mutableStateOf<TaskSubjectAttribution?>(null) }
   var selectedDateForTasks by remember { mutableStateOf<String?>(null) }
   val dayTasks by remember(selectedDateForTasks, daysAnalytics) {
@@ -233,20 +238,18 @@ fun DetailScreen(
       exit = shrinkVertically(tween(220)) + fadeOut(tween(220))
     ) {
       Column(modifier = Modifier.fillMaxWidth()) {
-        Spacer(modifier = Modifier.height(6.dp))
-
-        // Top Header: Flush-left Hamburger and 3 compact single-line Tabs
+        // Top Header: Flush-left Hamburger aligned identically with Tracker & Planner
         Row(
           modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 0.dp, end = 12.dp, top = 2.dp, bottom = 2.dp),
+            .padding(start = 0.dp, end = 12.dp, top = 4.dp, bottom = 2.dp),
           horizontalArrangement = Arrangement.Start,
-          verticalAlignment = Alignment.CenterVertically
+          verticalAlignment = Alignment.Top
         ) {
           IconButton(
             onClick = {
               haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-              showHamburgerMenu = true
+              viewModel.openHamburgerMenu()
             },
             modifier = Modifier
               .size(48.dp)
@@ -283,29 +286,32 @@ fun DetailScreen(
                   }
                 }
               },
-              text = {
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.Center
-                ) {
-                  Icon(
-                    imageVector = Icons.Default.CalendarMonth,
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp)
-                  )
-                  Spacer(modifier = Modifier.width(3.dp))
-                  Text(
-                    text = "Timeline",
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    fontWeight = if (pagerState.currentPage == 0) FontWeight.Bold else FontWeight.Medium
-                  )
-                }
-              },
-              modifier = Modifier.testTag("tab_timeline")
-            )
+              modifier = Modifier
+                .height(48.dp)
+                .testTag("tab_timeline")
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier.padding(horizontal = 2.dp)
+              ) {
+                Icon(
+                  imageVector = Icons.Default.CalendarMonth,
+                  contentDescription = null,
+                  modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(3.dp))
+                Text(
+                  text = "Timeline",
+                  fontSize = 13.5.sp,
+                  letterSpacing = (-0.2).sp,
+                  maxLines = 1,
+                  softWrap = false,
+                  overflow = TextOverflow.Ellipsis,
+                  fontWeight = if (pagerState.currentPage == 0) FontWeight.Bold else FontWeight.SemiBold
+                )
+              }
+            }
 
             // 2. NEET Tab
             Tab(
@@ -319,29 +325,32 @@ fun DetailScreen(
                   )
                 }
               },
-              text = {
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.Center
-                ) {
-                  Icon(
-                    imageVector = Icons.Default.School,
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp)
-                  )
-                  Spacer(modifier = Modifier.width(3.dp))
-                  Text(
-                    text = "NEET",
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    fontWeight = if (pagerState.currentPage == 1) FontWeight.Bold else FontWeight.Medium
-                  )
-                }
-              },
-              modifier = Modifier.testTag("tab_neet")
-            )
+              modifier = Modifier
+                .height(48.dp)
+                .testTag("tab_neet")
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier.padding(horizontal = 2.dp)
+              ) {
+                Icon(
+                  imageVector = Icons.Default.School,
+                  contentDescription = null,
+                  modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(3.dp))
+                Text(
+                  text = "NEET",
+                  fontSize = 13.5.sp,
+                  letterSpacing = (-0.2).sp,
+                  maxLines = 1,
+                  softWrap = false,
+                  overflow = TextOverflow.Ellipsis,
+                  fontWeight = if (pagerState.currentPage == 1) FontWeight.Bold else FontWeight.SemiBold
+                )
+              }
+            }
 
             // 3. Analytics Tab
             Tab(
@@ -355,29 +364,32 @@ fun DetailScreen(
                   )
                 }
               },
-              text = {
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.Center
-                ) {
-                  Icon(
-                    imageVector = Icons.Default.Insights,
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp)
-                  )
-                  Spacer(modifier = Modifier.width(3.dp))
-                  Text(
-                    text = "Analytics",
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    fontWeight = if (pagerState.currentPage == 2) FontWeight.Bold else FontWeight.Medium
-                  )
-                }
-              },
-              modifier = Modifier.testTag("tab_analytics")
-            )
+              modifier = Modifier
+                .height(48.dp)
+                .testTag("tab_analytics")
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier.padding(horizontal = 2.dp)
+              ) {
+                Icon(
+                  imageVector = Icons.Default.Insights,
+                  contentDescription = null,
+                  modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(3.dp))
+                Text(
+                  text = "Analytics",
+                  fontSize = 13.5.sp,
+                  letterSpacing = (-0.2).sp,
+                  maxLines = 1,
+                  softWrap = false,
+                  overflow = TextOverflow.Ellipsis,
+                  fontWeight = if (pagerState.currentPage == 2) FontWeight.Bold else FontWeight.SemiBold
+                )
+              }
+            }
           }
         }
 
@@ -486,31 +498,32 @@ fun DetailScreen(
               taskAttributionToCategorize = attr
             },
             days = daysAnalytics,
-            chatMessages = aiChatMessages,
-            isLoading = isAiLoading,
-            suggestions = aiSuggestions,
-            draftText = aiChatDraft,
-            onDraftChange = { viewModel.setAiChatDraft(it) },
-            onSendQuestion = { question, askCloud ->
+            presetQuestions = aiPresetQuestions,
+            onPresetQuestionClick = { question ->
               haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-              viewModel.sendAiQuestion(question, askCloud)
-            },
-            onClearChat = { viewModel.clearAiChat() },
-            onDeleteChatMessage = { viewModel.deleteAiChatMessage(it) },
-            onDeleteChatMessages = { viewModel.deleteAiChatMessages(it) },
-            onTogglePinChatMessage = { id, pinned -> viewModel.togglePinAiChatMessage(id, pinned) }
+              viewModel.runOnDeviceAiPreset(question.id) { report ->
+                activeAiReport = report
+              }
+            }
           )
         }
       }
     }
   }
 
-  // Full Screen Hamburger Menu Dialog
-  if (showHamburgerMenu) {
-    HamburgerMenuDialog(
-      viewModel = viewModel,
-      onDismiss = { showHamburgerMenu = false }
-    )
+  // On-Device AI Analysis Report Popup Sheet
+  activeAiReport?.let { report ->
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+      onDismissRequest = { activeAiReport = null },
+      sheetState = sheetState,
+      containerColor = MaterialTheme.colorScheme.surface
+    ) {
+      AiAnalysisReportSheetContent(
+        report = report,
+        onClose = { activeAiReport = null }
+      )
+    }
   }
 
   // Completed Tasks for Selected Day Dialog
@@ -548,6 +561,35 @@ fun DetailScreen(
       },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          val resolvedDate = attr.taskDate.takeIf { it.isNotBlank() }
+          if (resolvedDate != null) {
+            Button(
+              onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                taskAttributionToCategorize = null
+                onNavigateToDate(resolvedDate)
+              },
+              modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("btn_go_to_task_day"),
+              shape = RoundedCornerShape(10.dp)
+            ) {
+              Icon(
+                imageVector = Icons.Default.Today,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+              )
+              Spacer(modifier = Modifier.width(8.dp))
+              Text(
+                text = "Go to Task's Day ($resolvedDate)",
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
+            Divider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+          }
           Text(
             text = "Applies everywhere for \"${attr.taskName}\".",
             style = MaterialTheme.typography.bodySmall,
@@ -897,22 +939,11 @@ private fun AnalyticsSectionView(
   isBarsVisible: Boolean = true,
   onTaskCategoryClick: (TaskSubjectAttribution) -> Unit = {},
   days: List<DaySummary>,
-  chatMessages: List<AiChatMessage>,
-  isLoading: Boolean,
-  suggestions: List<String>,
-  draftText: String,
-  onDraftChange: (String) -> Unit,
-  onSendQuestion: (String, Boolean) -> Unit,
-  onClearChat: () -> Unit,
-  onDeleteChatMessage: (Long) -> Unit = {},
-  onDeleteChatMessages: (Set<Long>) -> Unit = {},
-  onTogglePinChatMessage: (Long, Boolean) -> Unit = { _, _ -> }
+  presetQuestions: List<AiPresetQuestion> = emptyList(),
+  onPresetQuestionClick: (AiPresetQuestion) -> Unit = {}
 ) {
   val haptic = LocalHapticFeedback.current
-  var userInputText by remember(draftText) { mutableStateOf(draftText) }
   val listState = rememberLazyListState()
-  var isChatSelectionMode by remember { mutableStateOf(false) }
-  var selectedChatIds by remember { mutableStateOf(setOf<Long>()) }
 
   val totalChapters = chapters.size
   val completedChapters = remember(chapters) { chapters.count { it.isCompleted } }
@@ -939,27 +970,20 @@ private fun AnalyticsSectionView(
   val ratedDaysCount = ratingStats.second
   val totalStudySeconds = ratingStats.third
 
-  val chatBottomPadding by animateDpAsState(
-    targetValue = if (isBarsVisible) 76.dp else 6.dp,
+  val bottomClearance by animateDpAsState(
+    targetValue = if (isBarsVisible) 104.dp else 24.dp,
     animationSpec = tween(durationMillis = 220),
-    label = "analyticsChatBottomPad"
+    label = "analyticsBottomClearance"
   )
 
-  Column(
+  LazyColumn(
+    state = listState,
     modifier = Modifier
       .fillMaxSize()
-      .imePadding()
-      .navigationBarsPadding()
-      .padding(bottom = chatBottomPadding)
+      .navigationBarsPadding(),
+    contentPadding = PaddingValues(bottom = bottomClearance),
+    verticalArrangement = Arrangement.spacedBy(14.dp)
   ) {
-    LazyColumn(
-      state = listState,
-      modifier = Modifier
-        .weight(1f)
-        .fillMaxWidth(),
-      contentPadding = PaddingValues(bottom = 12.dp),
-      verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
       // 1. HOME SCREEN WIDGET COMPONENT (Chapters, PYQ, NCERT completed out of total)
       item(key = "neet_widget_component") {
         NeetProgressWidgetCard(
@@ -1195,12 +1219,20 @@ private fun AnalyticsSectionView(
               }
             }
 
-            // Task-by-task AI Allocation Breakdown
-            if (taskSubjectAttributions.isNotEmpty()) {
+            // Task-by-task AI Allocation Breakdown (User-created tasks only)
+            Spacer(modifier = Modifier.height(12.dp))
+            Divider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+            Spacer(modifier = Modifier.height(8.dp))
+
+            if (taskSubjectAttributions.isEmpty()) {
+              Text(
+                text = "No user-created tasks yet. Phone calendar events are excluded from AI Task Allocations.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 8.dp)
+              )
+            } else {
               var showAllTasks by remember { mutableStateOf(false) }
-              Spacer(modifier = Modifier.height(12.dp))
-              Divider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-              Spacer(modifier = Modifier.height(8.dp))
 
               Row(
                 modifier = Modifier
@@ -1219,7 +1251,7 @@ private fun AnalyticsSectionView(
                     color = MaterialTheme.colorScheme.onSurface
                   )
                   Text(
-                    text = "Most recent first • Tap a task to change category",
+                    text = "User tasks only • Tap to edit category or open day",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                   )
@@ -1282,13 +1314,23 @@ private fun AnalyticsSectionView(
                         )
                       }
                       Spacer(modifier = Modifier.width(8.dp))
-                      Text(
-                        text = taskAttr.taskName,
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                      )
+                      Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                          text = taskAttr.taskName,
+                          style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                          color = MaterialTheme.colorScheme.onSurface,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis
+                        )
+                        if (taskAttr.taskDate.isNotBlank()) {
+                          Text(
+                            text = taskAttr.taskDate,
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                          )
+                        }
+                      }
                     }
 
                     Spacer(modifier = Modifier.width(6.dp))
@@ -1474,595 +1516,281 @@ private fun AnalyticsSectionView(
         }
       }
 
-      // 6. AI STUDY COACH (With Select & Delete, Pin chats and answers)
-      item(key = "ai_coach_header") {
-        Column(modifier = Modifier.fillMaxWidth()) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+      // 6. ON-DEVICE AI INSIGHTS (100% Offline Preset Questions -> Popup Analysis Sheet)
+      item(key = "on_device_ai_insights_card") {
+        Card(
+          modifier = Modifier.fillMaxWidth(),
+          shape = RoundedCornerShape(16.dp),
+          colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+          elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f))
+        ) {
+          Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
           ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              Icon(
-                imageVector = Icons.Default.AutoAwesome,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp)
-              )
-              Spacer(modifier = Modifier.width(6.dp))
-              Text(
-                text = "AI Study Assistant",
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface
-              )
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-              val validMessageIds = chatMessages.filter { it.id > 0 }.map { it.id }.toSet()
-              if (validMessageIds.isNotEmpty()) {
-                IconButton(
-                  onClick = {
-                    isChatSelectionMode = !isChatSelectionMode
-                    if (!isChatSelectionMode) selectedChatIds = emptySet()
-                  },
-                  modifier = Modifier.size(28.dp)
-                ) {
-                  Icon(
-                    imageVector = if (isChatSelectionMode) Icons.Default.Close else Icons.Default.Checklist,
-                    contentDescription = if (isChatSelectionMode) "Close selection" else "Select messages",
-                    tint = if (isChatSelectionMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp)
-                  )
-                }
-              }
-
-              if (chatMessages.isNotEmpty() && !isChatSelectionMode) {
-                IconButton(onClick = onClearChat, modifier = Modifier.size(28.dp)) {
-                  Icon(Icons.Default.Refresh, contentDescription = "Clear Chat", modifier = Modifier.size(16.dp))
-                }
-              }
-            }
-          }
-
-          // Selection Toolbar when active
-          if (isChatSelectionMode) {
-            val validMessageIds = chatMessages.filter { it.id > 0 }.map { it.id }.toSet()
-            Spacer(modifier = Modifier.height(6.dp))
-            Card(
+            Row(
               modifier = Modifier.fillMaxWidth(),
-              shape = RoundedCornerShape(10.dp),
-              colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f))
-            ) {
-              Row(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .padding(horizontal = 10.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-              ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                  Text(
-                    text = "${selectedChatIds.size} selected",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
-                  )
-                  Spacer(modifier = Modifier.width(8.dp))
-                  TextButton(
-                    onClick = {
-                      selectedChatIds = if (selectedChatIds.size == validMessageIds.size) emptySet() else validMessageIds
-                    },
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
-                  ) {
-                    Text(if (selectedChatIds.size == validMessageIds.size) "Deselect All" else "Select All", fontSize = 11.sp)
-                  }
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                  // Pin / Unpin Selected
-                  IconButton(
-                    onClick = {
-                      val anyUnpinned = chatMessages.filter { selectedChatIds.contains(it.id) }.any { !it.isPinned }
-                      selectedChatIds.forEach { id ->
-                        onTogglePinChatMessage(id, !anyUnpinned)
-                      }
-                      isChatSelectionMode = false
-                      selectedChatIds = emptySet()
-                    },
-                    enabled = selectedChatIds.isNotEmpty(),
-                    modifier = Modifier.size(28.dp)
-                  ) {
-                    Icon(
-                      Icons.Default.PushPin,
-                      contentDescription = "Pin Selected",
-                      tint = if (selectedChatIds.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
-                      modifier = Modifier.size(16.dp)
-                    )
-                  }
-
-                  // Delete Selected
-                  IconButton(
-                    onClick = {
-                      onDeleteChatMessages(selectedChatIds)
-                      isChatSelectionMode = false
-                      selectedChatIds = emptySet()
-                    },
-                    enabled = selectedChatIds.isNotEmpty(),
-                    modifier = Modifier.size(28.dp)
-                  ) {
-                    Icon(
-                      Icons.Default.Delete,
-                      contentDescription = "Delete Selected",
-                      tint = if (selectedChatIds.isNotEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
-                      modifier = Modifier.size(16.dp)
-                    )
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-
-      // Chat Messages History
-      items(chatMessages, key = { if (it.id > 0) it.id else it.timestamp }) { message ->
-        ChatMessageBubble(
-          message = message,
-          isSelectionMode = isChatSelectionMode,
-          isSelected = selectedChatIds.contains(message.id),
-          onToggleSelect = {
-            if (message.id > 0) {
-              selectedChatIds = if (selectedChatIds.contains(message.id)) {
-                selectedChatIds - message.id
-              } else {
-                selectedChatIds + message.id
-              }
-            }
-          },
-          onTogglePin = {
-            if (message.id > 0) {
-              onTogglePinChatMessage(message.id, message.isPinned)
-            }
-          },
-          onDelete = {
-            if (message.id > 0) {
-              onDeleteChatMessage(message.id)
-            }
-          },
-          onLongClick = {
-            if (message.id > 0) {
-              isChatSelectionMode = true
-              selectedChatIds = selectedChatIds + message.id
-            }
-          }
-        )
-      }
-
-      // Loading Spinner
-      if (isLoading) {
-        item(key = "loading_indicator") {
-          Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(vertical = 8.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-          ) {
-            CircularProgressIndicator(
-              modifier = Modifier.size(18.dp),
-              strokeWidth = 2.dp,
-              color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-              text = "Analyzing your study records...",
-              style = MaterialTheme.typography.labelSmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-          }
-        }
-      }
-    }
-
-    val focusRequester = remember { FocusRequester() }
-    var isSearchFieldVisible by remember { mutableStateOf(false) }
-    var useCloudModel by remember { mutableStateOf(false) }
-    val isExpanded = isSearchFieldVisible || userInputText.isNotEmpty()
-
-    LaunchedEffect(isExpanded) {
-      if (isExpanded) {
-        try {
-          focusRequester.requestFocus()
-        } catch (e: Exception) {
-          // Safe guard against focus errors in pager transition
-        }
-      }
-    }
-
-    // Model Selection Toggle Row
-    Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(top = 4.dp, bottom = 4.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-      Text(
-        text = "Model Mode:",
-        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-      )
-
-      FilterChip(
-        selected = !useCloudModel,
-        onClick = { useCloudModel = false },
-        label = { Text("💻 On-Device Model", fontSize = 11.sp) },
-        leadingIcon = if (!useCloudModel) {
-          { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(12.dp)) }
-        } else null,
-        colors = FilterChipDefaults.filterChipColors(
-          selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-          selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-        ),
-        modifier = Modifier.testTag("chip_on_device")
-      )
-
-      FilterChip(
-        selected = useCloudModel,
-        onClick = { useCloudModel = true },
-        label = { Text("☁️ Cloud Model", fontSize = 11.sp) },
-        leadingIcon = if (useCloudModel) {
-          { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(12.dp)) }
-        } else null,
-        colors = FilterChipDefaults.filterChipColors(
-          selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-          selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-        ),
-        modifier = Modifier.testTag("chip_cloud")
-      )
-    }
-
-    // Dynamic Progressive Chat Bar & AI Suggestions Line (v6.3)
-    Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(vertical = 6.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-      val charCount = userInputText.length
-
-      // Magnifying Glass / Expanding Input Field on the Bottom Left
-      if (!isExpanded) {
-        // Small compact magnifying glass icon button
-        Box(
-          modifier = Modifier
-            .size(44.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f), CircleShape)
-            .clickable {
-              haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-              isSearchFieldVisible = true
-            }
-            .testTag("btn_magnify_glass"),
-          contentAlignment = Alignment.Center
-        ) {
-          Icon(
-            imageVector = Icons.Default.Search,
-            contentDescription = "Ask AI Coach",
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(20.dp)
-          )
-        }
-      } else {
-        // Progressively growing chat box as letters are written
-        val inputModifier = if (charCount >= 16) {
-          Modifier.weight(1f)
-        } else {
-          Modifier.width((130 + charCount * 12).coerceAtMost(280).dp)
-        }
-
-        OutlinedTextField(
-          value = userInputText,
-          onValueChange = { newText ->
-            userInputText = newText
-            onDraftChange(newText)
-          },
-          leadingIcon = {
-            Icon(
-              imageVector = Icons.Default.Search,
-              contentDescription = null,
-              tint = MaterialTheme.colorScheme.primary,
-              modifier = Modifier.size(18.dp)
-            )
-          },
-          trailingIcon = {
-            if (userInputText.isNotBlank()) {
-              IconButton(
-                onClick = {
-                  userInputText = ""
-                  onDraftChange("")
-                  isSearchFieldVisible = false
-                },
-                modifier = Modifier.size(20.dp)
-              ) {
-                Icon(Icons.Default.Close, contentDescription = "Clear", modifier = Modifier.size(14.dp))
-              }
-            }
-          },
-          placeholder = { Text("Ask AI Coach...", fontSize = 11.sp, maxLines = 1) },
-          singleLine = true,
-          textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-          shape = RoundedCornerShape(22.dp),
-          modifier = inputModifier
-            .height(50.dp)
-            .focusRequester(focusRequester)
-        )
-      }
-
-      // In the SAME LINE as magnifying glass: AI suggestions (universal + personalized from user data)
-      if (charCount < 16) {
-        LazyRow(
-          modifier = Modifier.weight(1f),
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          contentPadding = PaddingValues(end = 4.dp)
-        ) {
-          items(suggestions) { suggestion ->
-            Box(
-              modifier = Modifier
-                .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.40f))
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
-                .clickable {
-                  haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                  onSendQuestion(suggestion, useCloudModel)
-                  userInputText = ""
-                  onDraftChange("")
-                  isSearchFieldVisible = false
-                }
-                .padding(horizontal = 10.dp, vertical = 6.dp)
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
             ) {
               Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                  imageVector = Icons.Default.AutoAwesome,
+                  imageVector = Icons.Default.Psychology,
                   contentDescription = null,
                   tint = MaterialTheme.colorScheme.primary,
-                  modifier = Modifier.size(12.dp)
+                  modifier = Modifier.size(18.dp)
                 )
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                  text = suggestion,
-                  style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
-                  color = MaterialTheme.colorScheme.onSurface,
-                  maxLines = 1
+                  text = "On-Device AI Insights",
+                  style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                  color = MaterialTheme.colorScheme.onSurface
+                )
+              }
+
+              Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+              ) {
+                Text(
+                  text = "Offline • Private",
+                  fontSize = 10.sp,
+                  fontWeight = FontWeight.Bold,
+                  color = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+              }
+            }
+
+            Text(
+              text = "Tap any analysis below for a detailed report computed instantly from your local study data.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(2.dp))
+
+            presetQuestions.forEach { q ->
+              val accent = Color(q.accentColorHex)
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .heightIn(min = 56.dp)
+                  .clip(RoundedCornerShape(12.dp))
+                  .background(
+                    if (q.isDynamicHighlight) accent.copy(alpha = 0.10f)
+                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f)
+                  )
+                  .border(
+                    width = 1.dp,
+                    color = if (q.isDynamicHighlight) accent.copy(alpha = 0.45f)
+                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
+                    shape = RoundedCornerShape(12.dp)
+                  )
+                  .clickable {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onPresetQuestionClick(q)
+                  }
+                  .padding(horizontal = 12.dp, vertical = 10.dp)
+                  .testTag("ai_preset_${q.id}"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                Column(
+                  modifier = Modifier.weight(1f),
+                  verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                  ) {
+                    Text(
+                      text = q.category.uppercase(Locale.ROOT),
+                      fontSize = 9.5.sp,
+                      fontWeight = FontWeight.Bold,
+                      color = accent
+                    )
+                    if (q.isDynamicHighlight) {
+                      Box(
+                        modifier = Modifier
+                          .size(6.dp)
+                          .clip(CircleShape)
+                          .background(accent)
+                      )
+                    }
+                  }
+                  Text(
+                    text = q.title,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                      fontWeight = FontWeight.SemiBold,
+                      fontSize = 13.5.sp
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface
+                  )
+                  Text(
+                    text = q.subtitle,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                  )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Icon(
+                  imageVector = Icons.Default.ChevronRight,
+                  contentDescription = "Open Analysis",
+                  tint = accent,
+                  modifier = Modifier.size(20.dp)
                 )
               }
             }
           }
         }
       }
-
-      // Send Button when text is present
-      if (userInputText.isNotBlank()) {
-        IconButton(
-          onClick = {
-            if (userInputText.isNotBlank()) {
-              val query = userInputText.trim()
-              userInputText = ""
-              onDraftChange("")
-              isSearchFieldVisible = false
-              onSendQuestion(query, useCloudModel)
-            }
-          },
-          enabled = userInputText.isNotBlank() && !isLoading,
-          modifier = Modifier
-            .size(44.dp)
-            .clip(CircleShape)
-            .background(
-              if (userInputText.isNotBlank() && !isLoading) MaterialTheme.colorScheme.primary
-              else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-            )
-        ) {
-          Icon(
-            imageVector = Icons.Default.Send,
-            contentDescription = "Send",
-            tint = if (userInputText.isNotBlank() && !isLoading) MaterialTheme.colorScheme.onPrimary
-                   else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
-            modifier = Modifier.size(18.dp)
-          )
-        }
-      }
     }
   }
-}
 
 @Composable
-private fun ChatMessageBubble(
-  message: AiChatMessage,
-  isSelectionMode: Boolean = false,
-  isSelected: Boolean = false,
-  onToggleSelect: () -> Unit = {},
-  onTogglePin: () -> Unit = {},
-  onDelete: () -> Unit = {},
-  onLongClick: () -> Unit = {}
+private fun AiAnalysisReportSheetContent(
+  report: AiAnalysisReport,
+  onClose: () -> Unit
 ) {
-  val isUser = message.role == "user"
-  val formattedTime = remember(message.timestamp) {
-    if (message.timestamp == 0L) {
-      ""
-    } else {
-      try {
-        val sdf = SimpleDateFormat("h:mm a", Locale.getDefault())
-        sdf.format(java.util.Date(message.timestamp))
-      } catch (e: Exception) {
-        ""
-      }
-    }
-  }
-
-  Row(
+  val accent = Color(report.accentColorHex)
+  Column(
     modifier = Modifier
       .fillMaxWidth()
-      .padding(vertical = 3.dp),
-    horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
-    verticalAlignment = Alignment.CenterVertically
+      .navigationBarsPadding()
+      .padding(horizontal = 20.dp)
+      .padding(bottom = 24.dp),
+    verticalArrangement = Arrangement.spacedBy(14.dp)
   ) {
-    // Checkbox if in selection mode and before non-user bubble or user bubble
-    if (isSelectionMode && !isUser && message.id > 0) {
-      IconButton(onClick = onToggleSelect, modifier = Modifier.size(28.dp)) {
-        Icon(
-          imageVector = if (isSelected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
-          contentDescription = "Select",
-          tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-          modifier = Modifier.size(20.dp)
-        )
-      }
-      Spacer(modifier = Modifier.width(4.dp))
-    }
-
-    if (!isUser) {
-      Box(
-        modifier = Modifier
-          .size(32.dp)
-          .clip(CircleShape)
-          .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)),
-        contentAlignment = Alignment.Center
-      ) {
-        Icon(
-          imageVector = Icons.Default.Psychology,
-          contentDescription = null,
-          tint = MaterialTheme.colorScheme.primary,
-          modifier = Modifier.size(18.dp)
-        )
-      }
-      Spacer(modifier = Modifier.width(8.dp))
-    }
-
-    Card(
-      modifier = Modifier
-        .fillMaxWidth(if (isUser) 0.85f else 0.90f)
-        .clickable(enabled = message.id > 0) {
-          if (isSelectionMode) onToggleSelect() else onLongClick()
-        },
-      shape = RoundedCornerShape(
-        topStart = 16.dp,
-        topEnd = 16.dp,
-        bottomStart = if (isUser) 16.dp else 4.dp,
-        bottomEnd = if (isUser) 4.dp else 16.dp
-      ),
-      colors = CardDefaults.cardColors(
-        containerColor = when {
-          isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
-          message.isPinned -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
-          isUser -> MaterialTheme.colorScheme.primary
-          else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-        }
-      ),
-      border = when {
-        isSelected -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-        message.isPinned -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-        !isUser -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
-        else -> null
-      }
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.Top
     ) {
-      Column(modifier = Modifier.padding(12.dp)) {
-        if (message.isPinned) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(bottom = 6.dp)
-          ) {
-            Icon(
-              imageVector = Icons.Default.PushPin,
-              contentDescription = "Pinned",
-              tint = MaterialTheme.colorScheme.primary,
-              modifier = Modifier.size(13.dp)
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(
-              text = "PINNED INSIGHT",
-              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
-              color = MaterialTheme.colorScheme.primary
-            )
-          }
-          Divider(
-            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
-            thickness = 0.8.dp,
-            modifier = Modifier.padding(bottom = 6.dp)
+      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Surface(
+          shape = RoundedCornerShape(8.dp),
+          color = accent.copy(alpha = 0.14f)
+        ) {
+          Text(
+            text = report.badge,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = accent,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
           )
         }
-
         Text(
-          text = message.text,
-          style = MaterialTheme.typography.bodyMedium.copy(
-            lineHeight = 20.sp,
-            fontSize = 13.sp
-          ),
-          color = if (isUser && !isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+          text = report.title,
+          style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+          color = MaterialTheme.colorScheme.onSurface
         )
+      }
+      IconButton(
+        onClick = onClose,
+        modifier = Modifier.size(48.dp)
+      ) {
+        Icon(Icons.Default.Close, contentDescription = "Close report")
+      }
+    }
 
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 6.dp),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically
+    if (report.headlineMetrics.isNotEmpty()) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
+        report.headlineMetrics.take(4).forEach { (label, value) ->
+          Surface(
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+          ) {
+            Column(
+              modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+              horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+              Text(
+                text = label,
+                fontSize = 9.5.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+              Spacer(modifier = Modifier.height(2.dp))
+              Text(
+                text = value,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
+          }
+        }
+      }
+    }
+
+    LazyColumn(
+      modifier = Modifier
+        .fillMaxWidth()
+        .heightIn(max = 380.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+      items(report.sections) { section ->
+        Surface(
+          modifier = Modifier.fillMaxWidth(),
+          shape = RoundedCornerShape(12.dp),
+          color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f))
         ) {
-          // Action buttons: Pin & Delete (only for stored messages with id > 0)
-          if (message.id > 0) {
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-              IconButton(
-                onClick = onTogglePin,
-                modifier = Modifier.size(24.dp)
-              ) {
-                Icon(
-                  imageVector = Icons.Default.PushPin,
-                  contentDescription = if (message.isPinned) "Unpin" else "Pin",
-                  tint = if (message.isPinned) MaterialTheme.colorScheme.primary else if (isUser && !isSelected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.6f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                  modifier = Modifier.size(14.dp)
+          Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+          ) {
+            Text(
+              text = section.heading,
+              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+              color = MaterialTheme.colorScheme.onSurface
+            )
+            section.bullets.forEach { bullet ->
+              Row(verticalAlignment = Alignment.Top) {
+                Text(
+                  text = "•",
+                  style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                  color = accent,
+                  modifier = Modifier.padding(end = 8.dp, top = 1.dp)
                 )
-              }
-              IconButton(
-                onClick = onDelete,
-                modifier = Modifier.size(24.dp)
-              ) {
-                Icon(
-                  imageVector = Icons.Default.Delete,
-                  contentDescription = "Delete",
-                  tint = if (isUser && !isSelected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.6f) else MaterialTheme.colorScheme.error.copy(alpha = 0.7f),
-                  modifier = Modifier.size(14.dp)
+                Text(
+                  text = bullet,
+                  style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
+                  color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f)
                 )
               }
             }
-          } else {
-            Spacer(modifier = Modifier.width(1.dp))
-          }
-
-          if (formattedTime.isNotEmpty()) {
-            Text(
-              text = formattedTime,
-              style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Normal
-              ),
-              color = if (isUser && !isSelected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.65f)
-                      else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-            )
           }
         }
       }
     }
 
-    if (isSelectionMode && isUser && message.id > 0) {
-      Spacer(modifier = Modifier.width(4.dp))
-      IconButton(onClick = onToggleSelect, modifier = Modifier.size(28.dp)) {
-        Icon(
-          imageVector = if (isSelected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
-          contentDescription = "Select",
-          tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-          modifier = Modifier.size(20.dp)
-        )
-      }
+    Text(
+      text = report.summaryLine,
+      style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+      color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+
+    Button(
+      onClick = onClose,
+      modifier = Modifier
+        .fillMaxWidth()
+        .heightIn(min = 48.dp)
+        .testTag("btn_close_ai_report_sheet"),
+      shape = RoundedCornerShape(12.dp)
+    ) {
+      Text("Done")
     }
   }
 }
