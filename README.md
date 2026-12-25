@@ -58,6 +58,10 @@ Built as the successor to **v7.9** with updated **v8.0** version badge in Settin
 
 ### 5. Aesthetic Offline Test Prep Planner (Image OCR / PDF / Text)
 - **On-Device OCR & Smart Scheduler**: Integrated offline **ML Kit Text Recognition** + `PdfRenderer` multi-page scanning (`OfflineScheduleOcrParser`) and `TestPrepScheduleGenerator` to detect test dates and chapters, analyze NEET progress, notes, mock scores, and time logs, and arrange daily study blocks into open 24-hour slots around existing tasks while prioritizing high-weightage chapters without skipping lower-weightage ones.
+- **Robust Abbreviation Parser**: Automatically resolves test syllabus shorthands and abbreviations (e.g. `Wave` -> Wave Optics / Waves, `K.T.G.` -> Kinetic Theory, `Calometry` -> Calorimetry) against the NEET chapter database.
+- **Clean Task Naming & Notes**: Generates clean task titles without metadata prefixes (e.g., `Wave Optics: Learn & Notes`) and places priority, marks, and revision details in task notes.
+- **Event Subtasks as Tracker Tasks**: Plan event subtasks automatically appear and function as active tasks in the Tracker tab on their assigned dates.
+- **Swipe-Up Timeline Return**: Swiping up anywhere on the 24-hour timeline smoothly returns you to the normal Task List view.
 - **Redesigned Visual Experience**: Crafted an atmospheric gradient hero banner in Analytics with balanced icon action tiles (**Scan Image**, **Import PDF**, **Paste Text**), plus a redesigned 3-step setup dialog featuring an animated progress stepper, drop-zone import cards, elevated configuration cards, priority-accented chapter rows, and structured timeline preview blocks.
 
 ---

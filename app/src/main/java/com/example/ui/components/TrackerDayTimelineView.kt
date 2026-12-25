@@ -239,7 +239,26 @@ fun TrackerDayTimelineView(
     }
   }
 
-  Column(modifier = modifier.fillMaxSize()) {
+  Column(
+    modifier = modifier
+      .fillMaxSize()
+      .pointerInput(onExitTimeline) {
+        var accumulatedY = 0f
+        detectVerticalDragGestures(
+          onDragStart = { accumulatedY = 0f },
+          onDragEnd = {
+            if (accumulatedY < -25f && onExitTimeline != null) {
+              onExitTimeline()
+            }
+            accumulatedY = 0f
+          },
+          onDragCancel = { accumulatedY = 0f },
+          onVerticalDrag = { _, dragAmount ->
+            accumulatedY += dragAmount
+          }
+        )
+      }
+  ) {
     // Subtle swipe/tap handle to return to Task List
     if (onExitTimeline != null) {
       var headerDragY by remember { mutableFloatStateOf(0f) }

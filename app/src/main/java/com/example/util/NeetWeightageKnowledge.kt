@@ -858,9 +858,69 @@ object NeetWeightageKnowledge {
     return ALL_CHAPTERS.sortedByDescending { it.avgQuestions(window) }.take(limit)
   }
 
+  private val ABBREV_MAP = mapOf(
+    "wave" to listOf("Wave Optics and Optical Instruments", "Oscillations and Waves", "Mechanical Waves"),
+    "waves" to listOf("Wave Optics and Optical Instruments", "Oscillations and Waves", "Mechanical Waves"),
+    "k.t.g" to listOf("Kinetic Theory"),
+    "ktg" to listOf("Kinetic Theory"),
+    "calometry" to listOf("Thermodynamics", "Thermal Properties of Matter"),
+    "calorimetry" to listOf("Thermodynamics", "Thermal Properties of Matter"),
+    "thermodynamics" to listOf("Thermodynamics"),
+    "semiconductor" to listOf("Semiconductor Electronics"),
+    "optics" to listOf("Ray Optics and Optical Instruments", "Wave Optics and Optical Instruments"),
+    "electrochemistry" to listOf("Electrochemistry"),
+    "coordination" to listOf("Coordination Compounds"),
+    "biomolecules" to listOf("Biomolecules"),
+    "inheritance" to listOf("Principles of Inheritance and Variation"),
+    "genetics" to listOf("Principles of Inheritance and Variation", "Molecular Basis of Inheritance"),
+    "molecular basis" to listOf("Molecular Basis of Inheritance"),
+    "biotechnology" to listOf("Biotechnology: Principles and Processes"),
+    "living world" to listOf("The Living World"),
+    "current electricity" to listOf("Current Electricity"),
+    "current" to listOf("Current Electricity"),
+    "magnetism" to listOf("Moving Charges and Magnetism", "Magnetism and Matter"),
+    "electrostatic" to listOf("Electrostatic Potential and Capacitance", "Electric Charges and Fields"),
+    "capacitance" to listOf("Electrostatic Potential and Capacitance"),
+    "dual nature" to listOf("Dual Nature of Radiation and Matter"),
+    "atoms" to listOf("Atoms"),
+    "nuclei" to listOf("Nuclei"),
+    "gravitation" to listOf("Gravitation"),
+    "work" to listOf("Work, Energy and Power"),
+    "motion in a plane" to listOf("Motion in a Plane"),
+    "straight line" to listOf("Motion in a Straight Line"),
+    "units" to listOf("Units and Measurement"),
+    "chemical bonding" to listOf("Chemical Bonding and Molecular Structure"),
+    "redox" to listOf("Redox Reactions"),
+    "solutions" to listOf("Solutions"),
+    "kinetics" to listOf("Chemical Kinetics"),
+    "equilibrium" to listOf("Equilibrium"),
+    "hydrocarbons" to listOf("Hydrocarbons"),
+    "haloalkanes" to listOf("Haloalkanes and Haloarenes"),
+    "alcohol" to listOf("Alcohols, Phenols and Ethers"),
+    "aldehyde" to listOf("Aldehydes, Ketones and Carboxylic Acids"),
+    "amines" to listOf("Amines"),
+    "d and f block" to listOf("The d- and f-Block Elements"),
+    "p-block" to listOf("The p-Block Elements"),
+    "periodic" to listOf("Classification of Elements and Periodicity in Properties"),
+    "structure of atom" to listOf("Structure of Atom")
+  )
+
   fun findChaptersInText(rawText: String): List<ChapterWeightage> {
     val lower = rawText.lowercase(Locale.ROOT)
     val matched = LinkedHashSet<ChapterWeightage>()
+
+    // 1. Check abbreviation and acronym mapping
+    for ((abbrev, targets) in ABBREV_MAP) {
+      if (lower.contains(abbrev)) {
+        for (targetName in targets) {
+          ALL_CHAPTERS.firstOrNull { it.chapterName.equals(targetName, ignoreCase = true) }?.let {
+            matched.add(it)
+          }
+        }
+      }
+    }
+
+    // 2. Standard chapter name & keyword matching
     for (ch in ALL_CHAPTERS) {
       val nameLower = ch.chapterName.lowercase(Locale.ROOT)
       val nameWords = nameLower.split(Regex("[^a-z0-9]+")).filter { it.length >= 4 && it !in STOP_WORDS }

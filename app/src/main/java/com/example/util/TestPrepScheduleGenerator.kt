@@ -245,18 +245,12 @@ object TestPrepScheduleGenerator {
     for (p in profiles) {
       val chName = p.weightage.chapterName
       val topTopic = p.weightage.topics.maxByOrNull { it.shareFor(window) }?.topicName ?: "Core Concepts"
-      val tag = when (p.priority) {
-        WeightagePriority.HIGH -> "[High]"
-        WeightagePriority.MEDIUM -> "[Medium]"
-        WeightagePriority.LOW -> "[Coverage]"
-      }
-
       when (p.priority) {
         WeightagePriority.HIGH -> {
           val coreTitle = if (!p.isCompleted) {
-            "$tag Learn + Notes: $chName ($topTopic)"
+            "$chName: Learn & Notes ($topTopic)"
           } else {
-            "$tag Deep Revise: $chName ($topTopic)"
+            "$chName: Deep Revision ($topTopic)"
           }
           taskQueue.add(
             CandidateTask(
@@ -267,32 +261,32 @@ object TestPrepScheduleGenerator {
               avgMarks = p.avgMarks,
               durationMinutes = if (!p.isCompleted) 90 else 60,
               sortWeight = p.compositeScore + 40,
-              reason = p.reasonSummary
+              reason = "Priority: High • ${p.reasonSummary}"
             )
           )
           taskQueue.add(
             CandidateTask(
-              title = "$tag Solve 40 PYQs + Errors: $chName",
+              title = "$chName: Solve 40 PYQs & Errors",
               chapterName = chName,
               subject = p.weightage.subject,
               priority = p.priority,
               avgMarks = p.avgMarks,
               durationMinutes = 60,
               sortWeight = p.compositeScore + 25,
-              reason = "High-yield drill • ${p.reasonSummary}"
+              reason = "Priority: High • High-yield drill • ${p.reasonSummary}"
             )
           )
           if (!p.isArDone || p.ncertReads < 2) {
             taskQueue.add(
               CandidateTask(
-                title = "$tag NCERT Active Recall & A&R: $chName",
+                title = "$chName: NCERT Recall & A&R",
                 chapterName = chName,
                 subject = p.weightage.subject,
                 priority = p.priority,
                 avgMarks = p.avgMarks,
                 durationMinutes = 45,
                 sortWeight = p.compositeScore,
-                reason = "Lock accuracy • ${p.reasonSummary}",
+                reason = "Priority: High • Lock accuracy • ${p.reasonSummary}",
                 preferLateDay = true
               )
             )
@@ -300,9 +294,9 @@ object TestPrepScheduleGenerator {
         }
         WeightagePriority.MEDIUM -> {
           val coreTitle = if (!p.isCompleted) {
-            "$tag Study & Key Formulas: $chName ($topTopic)"
+            "$chName: Study & Key Formulas"
           } else {
-            "$tag Revise Summary: $chName ($topTopic)"
+            "$chName: Revise Summary"
           }
           taskQueue.add(
             CandidateTask(
@@ -313,20 +307,20 @@ object TestPrepScheduleGenerator {
               avgMarks = p.avgMarks,
               durationMinutes = if (!p.isCompleted) 60 else 45,
               sortWeight = p.compositeScore + 15,
-              reason = p.reasonSummary
+              reason = "Priority: Medium • ${p.reasonSummary}"
             )
           )
           if (!p.isPyqDone || prepDates.size >= 4) {
             taskQueue.add(
               CandidateTask(
-                title = "$tag 25 PYQs Practice: $chName",
+                title = "$chName: 25 PYQs Practice",
                 chapterName = chName,
                 subject = p.weightage.subject,
                 priority = p.priority,
                 avgMarks = p.avgMarks,
                 durationMinutes = 45,
                 sortWeight = p.compositeScore,
-                reason = "Exam drill • ${p.reasonSummary}"
+                reason = "Priority: Medium • Exam drill • ${p.reasonSummary}"
               )
             )
           }
@@ -335,14 +329,14 @@ object TestPrepScheduleGenerator {
           // NEVER ignore low-weightage chapters — guarantee every one gets coverage!
           taskQueue.add(
             CandidateTask(
-              title = "$tag Rapid NCERT & 15 PYQs: $chName",
+              title = "$chName: Rapid NCERT & 15 PYQs",
               chapterName = chName,
               subject = p.weightage.subject,
               priority = p.priority,
               avgMarks = p.avgMarks,
               durationMinutes = if (!p.isCompleted) 45 else 35,
               sortWeight = p.compositeScore,
-              reason = "Full syllabus coverage • ${p.reasonSummary}"
+              reason = "Priority: Coverage • Full syllabus coverage • ${p.reasonSummary}"
             )
           )
         }
@@ -356,26 +350,26 @@ object TestPrepScheduleGenerator {
       val topNames = profiles.take(3).joinToString(", ") { it.weightage.chapterName }
       consolidationTasks.add(
         CandidateTask(
-          title = "[High] Final Mock / Timed Recall: $testName",
+          title = "Final Mock / Timed Recall: $testName",
           chapterName = "Full Syllabus",
           subject = "Mixed",
           priority = WeightagePriority.HIGH,
           avgMarks = profiles.sumOf { it.avgMarks },
           durationMinutes = 60,
           sortWeight = 999,
-          reason = "Simulate test conditions covering $topNames"
+          reason = "Priority: High • Simulate test conditions covering $topNames"
         )
       )
       consolidationTasks.add(
         CandidateTask(
-          title = "[Coverage] Formula Sheet & Error Diary Sweep",
+          title = "Formula Sheet & Error Diary Sweep",
           chapterName = "Error Review",
           subject = "Mixed",
           priority = WeightagePriority.LOW,
           avgMarks = 0,
           durationMinutes = 45,
           sortWeight = 998,
-          reason = "Final calm review of tricky exceptions & mistakes"
+          reason = "Priority: Coverage • Final calm review of tricky exceptions & mistakes"
         )
       )
     }

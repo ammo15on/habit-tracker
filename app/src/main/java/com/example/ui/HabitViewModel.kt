@@ -718,16 +718,44 @@ class HabitViewModel(
   val tasksForSelectedDate: StateFlow<List<TaskItemUiState>> = combine(
     allTasksFlow,
     allLogsFlow,
+    repository.allPlanEvents,
     selectedDate,
     activeTimerState
-  ) { tasks, logs, date, timerState ->
+  ) { tasks, logs, planEvents, date, timerState ->
     val dayOfWeekIdx = DateUtils.getDayOfWeekIndex(date)
     val logsForDate = logs.filter { it.date == date }.associateBy { it.taskId }
 
     // Filter tasks scheduled specifically for this date or recurring on this day
     val matchedHabitTasks = tasks.filter { it.isScheduledFor(date, dayOfWeekIdx) }
 
-    val list = matchedHabitTasks.map { task ->
+    // Also map applicable event subtasks as tasks in Tracker
+    val subtaskTasks = mutableListOf<HabitTask>()
+    val subtaskCompletions = mutableMapOf<Long, Boolean>()
+    for (event in planEvents) {
+      if (date >= event.startDate && date <= event.endDate) {
+        for (subtask in event.getSubtasks()) {
+          if (event.isSubtaskApplicableForDate(subtask, date)) {
+            val syntheticId = -(Math.abs(subtask.id.hashCode().toLong()) + 100000L)
+            subtaskCompletions[syntheticId] = subtask.isCompleted
+            subtaskTasks.add(
+              HabitTask(
+                id = syntheticId,
+                name = "${event.title}: ${subtask.title}",
+                targetDate = date,
+                targetTimeMinutes = event.taskTargetMinutes.let { if (it > 0) it else 30 },
+                noteText = event.notes.ifBlank { "Event Subtask" },
+                isStarred = false,
+                isDefault = false
+              )
+            )
+          }
+        }
+      }
+    }
+
+    val combinedTasks = matchedHabitTasks + subtaskTasks
+
+    val list = combinedTasks.map { task ->
       val log = logsForDate[task.id]
       val isRunning = (timerState.isRunning && timerState.taskId == task.id && timerState.date == date)
       val dbSeconds = log?.timeSpentSeconds ?: 0L
@@ -736,7 +764,7 @@ class HabitViewModel(
       } else {
         dbSeconds
       }
-      val isCompleted = log?.isCompleted ?: false
+      val isCompleted = if (task.id < 0) (subtaskCompletions[task.id] ?: false) else (log?.isCompleted ?: false)
 
       TaskItemUiState(
         task = task,
@@ -1582,6 +1610,24 @@ class HabitViewModel(
 
   fun toggleTaskComplete(taskId: Long) {
     val curDate = selectedDate.value
+    if (taskId < 0) {
+      if (com.example.util.TimerManager.isTimerRunning(taskId, curDate)) {
+        com.example.util.TimerManager.stopTimer()
+      }
+      viewModelScope.launch {
+        val events = allPlanEvents.value
+        for (ev in events) {
+          for (st in ev.getSubtasks()) {
+            val synId = -(Math.abs(st.id.hashCode().toLong()) + 100000L)
+            if (synId == taskId) {
+              toggleEventSubtaskComplete(ev, st.id)
+              return@launch
+            }
+          }
+        }
+      }
+      return
+    }
     // If the task being completed currently has a running timer, stop and save it
     if (com.example.util.TimerManager.isTimerRunning(taskId, curDate)) {
       com.example.util.TimerManager.stopTimer()
