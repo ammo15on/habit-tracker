@@ -155,12 +155,7 @@ fun TrackerScreen(
   val activeTasks = remember(tasks) { tasks.filter { !it.isCompleted } }
   val completedTasks = remember(tasks) { tasks.filter { it.isCompleted } }
 
-  val activeEventsWithSubtasksToday = remember(planEvents, selectedDate) {
-    planEvents.filter { event ->
-      selectedDate >= event.startDate && selectedDate <= event.endDate &&
-        event.getSubtasks().any { event.isSubtaskApplicableForDate(it, selectedDate) }
-    }
-  }
+
 
   val isBarsVisible by viewModel.isBarsVisible.collectAsStateWithLifecycle()
   val lazyListState = rememberLazyListState()
@@ -438,117 +433,7 @@ fun TrackerScreen(
           verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
 
-        // 2. Active Event Subtasks for Today (if any)
-        if (activeEventsWithSubtasksToday.isNotEmpty()) {
-          item(key = "event_subtasks_section") {
-            Card(
-              modifier = Modifier.fillMaxWidth(),
-              shape = RoundedCornerShape(16.dp),
-              colors = CardDefaults.cardColors(
-                containerColor = Color.Transparent
-              ),
-              elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-              border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-            ) {
-              Column(modifier = Modifier.padding(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                  Icon(
-                    imageVector = Icons.Default.Event,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.primary
-                  )
-                  Spacer(modifier = Modifier.width(8.dp))
-                  Text(
-                    text = "Event Subtasks for Today",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
-                  )
-                }
 
-                Spacer(modifier = Modifier.height(10.dp))
-
-                activeEventsWithSubtasksToday.forEach { event ->
-                  val applicableSubtasks = event.getSubtasks().filter {
-                    event.isSubtaskApplicableForDate(it, selectedDate)
-                  }
-                  if (applicableSubtasks.isNotEmpty()) {
-                    val isExpanded = expandedEventIds.contains(event.id)
-                    Row(
-                      modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable {
-                          expandedEventIds = if (isExpanded) expandedEventIds - event.id else expandedEventIds + event.id
-                        }
-                        .padding(vertical = 4.dp),
-                      verticalAlignment = Alignment.CenterVertically
-                    ) {
-                      Text(
-                        text = event.title,
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.primary
-                      )
-                      Spacer(modifier = Modifier.width(4.dp))
-                      IconButton(
-                        onClick = {
-                          expandedEventIds = if (isExpanded) expandedEventIds - event.id else expandedEventIds + event.id
-                        },
-                        modifier = Modifier.size(28.dp)
-                      ) {
-                        Icon(
-                          imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                          contentDescription = if (isExpanded) "Collapse subtasks" else "Expand subtasks",
-                          tint = MaterialTheme.colorScheme.primary,
-                          modifier = Modifier.size(20.dp)
-                        )
-                      }
-                      Spacer(modifier = Modifier.width(4.dp))
-                      Text(
-                        text = "(${applicableSubtasks.count { it.isCompleted }}/${applicableSubtasks.size})",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                      )
-                    }
-
-                    if (isExpanded) {
-                      applicableSubtasks.forEach { subtask ->
-                        Row(
-                          modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable {
-                              haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                              viewModel.toggleEventSubtaskComplete(event, subtask.id)
-                            }
-                            .padding(vertical = 4.dp, horizontal = 4.dp),
-                          verticalAlignment = Alignment.CenterVertically
-                        ) {
-                          Checkbox(
-                            checked = subtask.isCompleted,
-                            onCheckedChange = {
-                              haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                              viewModel.toggleEventSubtaskComplete(event, subtask.id)
-                            }
-                          )
-                          Spacer(modifier = Modifier.width(6.dp))
-                          Text(
-                            text = subtask.title,
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                              textDecoration = if (subtask.isCompleted) TextDecoration.LineThrough else TextDecoration.None
-                            ),
-                            color = if (subtask.isCompleted) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                                   else MaterialTheme.colorScheme.onSurface
-                          )
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
 
         // 2. Tasks List Header with counter and Default Tasks manager
         item(key = "tasks_header") {
