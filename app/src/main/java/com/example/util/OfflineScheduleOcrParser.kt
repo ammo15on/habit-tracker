@@ -281,13 +281,17 @@ object OfflineScheduleOcrParser {
       )
     }
 
+    val allChaptersAllText = NeetWeightageKnowledge.findChaptersInText(cleaned)
     val drafts = mutableListOf<ParsedTestScheduleDraft>()
     for (i in dateHits.indices) {
       val start = if (i == 0) 0 else dateHits[i].first
       val end = if (i < dateHits.lastIndex) dateHits[i + 1].first else cleaned.length
       val segment = cleaned.substring(start, end).trim()
       val testDate = dateHits[i].second
-      val matched = NeetWeightageKnowledge.findChaptersInText(segment)
+      var matched = NeetWeightageKnowledge.findChaptersInText(segment)
+      if (matched.isEmpty()) {
+        matched = allChaptersAllText
+      }
       drafts.add(
         ParsedTestScheduleDraft(
           testName = guessTestName(segment, testDate),
@@ -298,9 +302,8 @@ object OfflineScheduleOcrParser {
       )
     }
 
-    // If a single schedule has chapters spread before/after the date, ensure we never drop them
-    if (drafts.size == 1 && drafts.first().matchedChapters.isEmpty()) {
-      return listOf(drafts.first().copy(matchedChapters = NeetWeightageKnowledge.findChaptersInText(cleaned)))
+    if (drafts.all { it.matchedChapters.isEmpty() }) {
+      return listOf(drafts.first().copy(matchedChapters = allChaptersAllText))
     }
     return drafts
   }

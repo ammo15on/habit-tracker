@@ -1727,27 +1727,7 @@ class HabitViewModel(
         notes = "Generated offline (${plan.window.label}) • ${plan.coveredSyllabusChapters}/${plan.totalSyllabusChapters} chapters covered • ${plan.highPriorityCount} high-priority blocks",
         subtasksJson = com.example.data.model.PlanEvent.serializeSubtasks(subtasks)
       )
-      val eventId = repository.insertPlanEvent(event)
-
-      // Insert every generated study block as a scheduled HabitTask placed on the 24h timeline
-      plan.blocks.forEach { block ->
-        val priorityTag = when (block.priority) {
-          com.example.util.WeightagePriority.HIGH -> "[High Priority]"
-          com.example.util.WeightagePriority.MEDIUM -> "[Medium Priority]"
-          com.example.util.WeightagePriority.LOW -> "[Coverage]"
-        }
-        repository.insertTaskEntity(
-          HabitTask(
-            name = block.title,
-            targetDate = block.date,
-            targetTimeMinutes = block.durationMinutes,
-            scheduledStartMinutes = block.startMinutes,
-            eventId = eventId,
-            noteText = "${plan.testName} • $priorityTag • ${block.subject} • ${block.reason}",
-            isStarred = block.priority == com.example.util.WeightagePriority.HIGH
-          )
-        )
-      }
+      repository.insertPlanEvent(event)
     }
   }
 
