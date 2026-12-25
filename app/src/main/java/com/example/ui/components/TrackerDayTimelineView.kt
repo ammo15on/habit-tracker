@@ -310,20 +310,28 @@ fun TrackerDayTimelineView(
     Row(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(horizontal = 12.dp, vertical = 4.dp),
+        .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically
     ) {
-      Column {
+      Column(
+        modifier = Modifier
+          .weight(1f)
+          .padding(end = 6.dp)
+      ) {
         Text(
           text = "24-Hour Day Grid",
           style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-          color = MaterialTheme.colorScheme.onSurface
+          color = MaterialTheme.colorScheme.onSurface,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
         )
         Text(
-          text = "Pinch or +/− to zoom • Snap: ${snapStep}m • Drag handle to move",
+          text = "Pinch or +/− to zoom • Snap: ${snapStep}m • Drag handle",
           style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-          color = MaterialTheme.colorScheme.onSurfaceVariant
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
         )
       }
 
@@ -351,7 +359,8 @@ fun TrackerDayTimelineView(
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+            maxLines = 1
           )
         }
 

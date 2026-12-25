@@ -1,13 +1,14 @@
-# Habit & Study Tracker (Android) - v8.0
+# Habit & Study Tracker (Android) - v8.1
 
 A modern, offline-first Android application built with **Kotlin** and **Jetpack Compose (Material Design 3)** for daily habit tracking, NEET preparation schedules, a swipe-down 24-hour zoomable timeline, interactive time tracking, syllabus completion with toggle-and-counter chips, home screen widgets, enhanced offline On-Device AI insights with 5/10/15-year weightage trends, an offline OCR Test Prep Planner, organized study notes with fuzzy search & highlighting, and productivity analytics.
 
 ---
 
-## 📱 Pre-Built APKs (v8.0 & Version History)
+## 📱 Pre-Built APKs (v8.1 & Version History)
 
 The compiled Android application packages are available directly in the repository, preserving all historical releases:
-- **v8.0 Latest Release (Timer Sync Fix, Toggle+Counter Chips, Swipe-Down 24h Zoomable Timeline, 5/10/15Y NEET Weightage & Aesthetic Offline Test Prep Planner)**: [`apk/habit-tracker-v8.0.apk`](apk/habit-tracker-v8.0.apk)
+- **v8.1 Latest Release (Event Subtask Timer Crash Fix, 24h Auto-Scheduling, Clean Task Titles & Notes, Timeline Zoom Toolbar Fix)**: [`apk/habit-tracker-v8.1.apk`](apk/habit-tracker-v8.1.apk)
+- **v8.0 Release (Timer Sync Fix, Toggle+Counter Chips, Swipe-Down 24h Zoomable Timeline, 5/10/15Y NEET Weightage & Aesthetic Offline Test Prep Planner)**: [`apk/habit-tracker-v8.0.apk`](apk/habit-tracker-v8.0.apk)
 - **v7.9 Release (Calendar Sync Separation, Offline AI Analysis Sheet, Multi-Line Notification, Unified Hamburger, Larger Tab Headings & Notes Fuzzy Search)**: [`apk/habit-tracker-v7.9.apk`](apk/habit-tracker-v7.9.apk)
 - **v7.8 Release (Edge-to-Edge Chrome, Simultaneous Bar Hide, Snapshot Cache, AI Overrides & Voice Sync)**: [`apk/habit-tracker-v7.8.apk`](apk/habit-tracker-v7.8.apk)
 - **v7.7 Release (Unified Timeline, Month Selector, Inline Headers, Floating Nav & Task Sync)**: [`apk/habit-tracker-v7.7.apk`](apk/habit-tracker-v7.7.apk)
@@ -33,7 +34,24 @@ The compiled Android application packages are available directly in the reposito
 - **Debug/Signed APK Output**: `app/build/outputs/apk/debug/app-debug.apk`
 - **Compatibility**: Android 7.0+ (API level 24+)
 - **Architecture**: Universal APK
-- **Version**: `8.0` (Version Code 24)
+- **Version**: `8.1` (Version Code 25)
+
+---
+
+## 🚀 Release v8.1 - Timer Crash Fix, 24h Auto-Scheduling & Clean Task Notes
+
+Built as the successor to **v8.0** with updated **v8.1** version badge in Settings & Hub:
+
+### 1. Fixed Timer Crash on Event Subtasks
+- **No More Foreign-Key Force Close**: Routed timer persistence for synthetic event-subtask IDs directly into each subtask's JSON record (`timeSpentSeconds`) and guarded all repository log writes and `TimerManager` calls against missing task IDs so starting, ticking, pausing, or stopping timers never closes the app.
+
+### 2. Automatic 24-Hour Day Grid Placement
+- **Auto-Slotted Generated & Existing Tasks**: Saved scheduled start minutes and duration directly on each `PlanSubtask` and added backwards-compatible parsing so both new and legacy already-created plans immediately arrange at their planned hour slots instead of piling up in `Unscheduled`.
+- **Full Timeline Control**: Dragging, placing, resizing, editing, and deleting event subtasks on the 24-hour timeline now persist directly back to the parent event.
+
+### 3. Clean Task Names, Structured Notes & Toolbar Fix
+- **No Time or Test Name Clutter in Titles**: Stripped timestamps (e.g., `8:00 AM •`) and unit test names (e.g., `Unit Test- 7:`) from task titles and placed test name, scheduled time range, duration, chapter/subject, priority, and rationale into clean per-task notes (replacing the raw `"Generated offline..."` summary note).
+- **Zoom Toolbar Layout Fix**: Fixed right-edge clipping of the `+` zoom button on the 24-Hour Day Grid header while keeping full `48.dp` touch targets.
 
 ---
 

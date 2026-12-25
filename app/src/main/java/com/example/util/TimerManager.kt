@@ -426,7 +426,11 @@ object TimerManager {
 
         if (calculatedSeconds - lastSavedSecs >= 5L && stateSeq == seq) {
           lastSavedSecs = calculatedSeconds
-          repo?.setTimeSpent(taskId, date, calculatedSeconds)
+          try {
+            repo?.setTimeSpent(taskId, date, calculatedSeconds)
+          } catch (e: Exception) {
+            android.util.Log.w("TimerManager", "Failed to save ticked time", e)
+          }
         }
       }
     }
@@ -483,7 +487,11 @@ object TimerManager {
     )
 
     scope.launch(Dispatchers.IO) {
-      repo?.setTimeSpent(taskId, date, exactElapsed)
+      try {
+        repo?.setTimeSpent(taskId, date, exactElapsed)
+      } catch (e: Exception) {
+        android.util.Log.w("TimerManager", "Failed to save paused time", e)
+      }
     }
 
     if (updateNotification) {
@@ -528,7 +536,11 @@ object TimerManager {
 
     if (taskId != null && date.isNotBlank()) {
       scope.launch(Dispatchers.IO) {
-        repo?.setTimeSpent(taskId, date, exactElapsed)
+        try {
+          repo?.setTimeSpent(taskId, date, exactElapsed)
+        } catch (e: Exception) {
+          android.util.Log.w("TimerManager", "Failed to save stopped time", e)
+        }
       }
     }
 
@@ -549,7 +561,11 @@ object TimerManager {
       val dt = current.date
       val secs = computeLiveElapsedSeconds(current)
       scope.launch(Dispatchers.IO) {
-        repo?.setTimeSpent(tid, dt, secs)
+        try {
+          repo?.setTimeSpent(tid, dt, secs)
+        } catch (e: Exception) {
+          android.util.Log.w("TimerManager", "Failed to flush timer time", e)
+        }
       }
     }
   }

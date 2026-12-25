@@ -350,7 +350,7 @@ object TestPrepScheduleGenerator {
       val topNames = profiles.take(3).joinToString(", ") { it.weightage.chapterName }
       consolidationTasks.add(
         CandidateTask(
-          title = "Final Mock / Timed Recall: $testName",
+          title = "Final Mock / Timed Recall",
           chapterName = "Full Syllabus",
           subject = "Mixed",
           priority = WeightagePriority.HIGH,

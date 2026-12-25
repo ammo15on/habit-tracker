@@ -93,60 +93,190 @@ class HabitRepository(private val dao: HabitDao) {
   }
 
   private val logMutex = kotlinx.coroutines.sync.Mutex()
+  private val subtaskMutex = kotlinx.coroutines.sync.Mutex()
 
   suspend fun addTimeToTask(taskId: Long, date: String, additionalSeconds: Long) {
     if (additionalSeconds <= 0L) return
+    if (taskId <= 0L) {
+      subtaskMutex.withLock {
+        val events = dao.getAllPlanEventsDirect()
+        for (ev in events) {
+          val subtasks = ev.getSubtasks()
+          val matchIdx = subtasks.indexOfFirst { PlanEvent.syntheticTaskIdForSubtask(it.id) == taskId }
+          if (matchIdx >= 0) {
+            val updated = subtasks.toMutableList()
+            val cur = updated[matchIdx]
+            updated[matchIdx] = cur.copy(timeSpentSeconds = (cur.timeSpentSeconds + additionalSeconds).coerceAtLeast(0L))
+            dao.updatePlanEvent(ev.copy(subtasksJson = PlanEvent.serializeSubtasks(updated)))
+            return@withLock
+          }
+        }
+      }
+      return
+    }
     logMutex.withLock {
-      val existing = dao.getLog(taskId, date)
-      if (existing != null) {
-        val updated = existing.copy(
-          timeSpentSeconds = existing.timeSpentSeconds + additionalSeconds
-        )
-        dao.insertOrUpdateLog(updated)
-      } else {
-        val newLog = HabitTaskLog(
-          taskId = taskId,
-          date = date,
-          timeSpentSeconds = additionalSeconds,
-          isCompleted = false
-        )
-        dao.insertOrUpdateLog(newLog)
+      if (dao.getTaskById(taskId) == null) return
+      try {
+        val existing = dao.getLog(taskId, date)
+        if (existing != null) {
+          val updated = existing.copy(
+            timeSpentSeconds = existing.timeSpentSeconds + additionalSeconds
+          )
+          dao.insertOrUpdateLog(updated)
+        } else {
+          val newLog = HabitTaskLog(
+            taskId = taskId,
+            date = date,
+            timeSpentSeconds = additionalSeconds,
+            isCompleted = false
+          )
+          dao.insertOrUpdateLog(newLog)
+        }
+      } catch (_: android.database.sqlite.SQLiteConstraintException) {
+        // Task was removed concurrently; ignore safely instead of crashing
       }
     }
   }
 
   suspend fun setTimeSpent(taskId: Long, date: String, totalSeconds: Long) {
+    val safeSeconds = totalSeconds.coerceAtLeast(0L)
+    if (taskId <= 0L) {
+      saveEventSubtaskTime(taskId, safeSeconds)
+      return
+    }
     logMutex.withLock {
-      val existing = dao.getLog(taskId, date)
-      if (existing != null) {
-        val updated = existing.copy(timeSpentSeconds = totalSeconds)
-        dao.insertOrUpdateLog(updated)
-      } else {
-        val newLog = HabitTaskLog(
-          taskId = taskId,
-          date = date,
-          timeSpentSeconds = totalSeconds,
-          isCompleted = false
-        )
-        dao.insertOrUpdateLog(newLog)
+      if (dao.getTaskById(taskId) == null) return
+      try {
+        val existing = dao.getLog(taskId, date)
+        if (existing != null) {
+          val updated = existing.copy(timeSpentSeconds = safeSeconds)
+          dao.insertOrUpdateLog(updated)
+        } else {
+          val newLog = HabitTaskLog(
+            taskId = taskId,
+            date = date,
+            timeSpentSeconds = safeSeconds,
+            isCompleted = false
+          )
+          dao.insertOrUpdateLog(newLog)
+        }
+      } catch (_: android.database.sqlite.SQLiteConstraintException) {
+        // Task was removed concurrently; ignore safely instead of crashing
       }
     }
   }
 
   suspend fun toggleTaskComplete(taskId: Long, date: String) {
+    if (taskId <= 0L) return
     logMutex.withLock {
-      val existing = dao.getLog(taskId, date)
-      if (existing != null) {
-        val updated = existing.copy(isCompleted = !existing.isCompleted)
-        dao.insertOrUpdateLog(updated)
-      } else {
-        val newLog = HabitTaskLog(
-          taskId = taskId,
-          date = date,
-          timeSpentSeconds = 0,
-          isCompleted = true
-        )
-        dao.insertOrUpdateLog(newLog)
+      if (dao.getTaskById(taskId) == null) return
+      try {
+        val existing = dao.getLog(taskId, date)
+        if (existing != null) {
+          val updated = existing.copy(isCompleted = !existing.isCompleted)
+          dao.insertOrUpdateLog(updated)
+        } else {
+          val newLog = HabitTaskLog(
+            taskId = taskId,
+            date = date,
+            timeSpentSeconds = 0,
+            isCompleted = true
+          )
+          dao.insertOrUpdateLog(newLog)
+        }
+      } catch (_: android.database.sqlite.SQLiteConstraintException) {
+        // Task was removed concurrently; ignore safely instead of crashing
+      }
+    }
+  }
+
+  suspend fun saveEventSubtaskTime(syntheticTaskId: Long, elapsedSeconds: Long) {
+    subtaskMutex.withLock {
+      val events = dao.getAllPlanEventsDirect()
+      for (ev in events) {
+        val subtasks = ev.getSubtasks()
+        val idx = subtasks.indexOfFirst { PlanEvent.syntheticTaskIdForSubtask(it.id) == syntheticTaskId }
+        if (idx >= 0) {
+          val updated = subtasks.toMutableList()
+          updated[idx] = updated[idx].copy(timeSpentSeconds = elapsedSeconds.coerceAtLeast(0L))
+          dao.updatePlanEvent(ev.copy(subtasksJson = PlanEvent.serializeSubtasks(updated)))
+          return@withLock
+        }
+      }
+    }
+  }
+
+  suspend fun updateEventSubtaskSchedule(
+    syntheticTaskId: Long,
+    startMinutes: Int?,
+    durationMinutes: Int?
+  ) {
+    subtaskMutex.withLock {
+      val events = dao.getAllPlanEventsDirect()
+      for (ev in events) {
+        val subtasks = ev.getSubtasks()
+        val idx = subtasks.indexOfFirst { PlanEvent.syntheticTaskIdForSubtask(it.id) == syntheticTaskId }
+        if (idx >= 0) {
+          val cur = subtasks[idx]
+          val updated = subtasks.toMutableList()
+          val cleanTitle = PlanEvent.cleanSubtaskTitle(cur.title, ev.title)
+          val resolvedDuration = durationMinutes?.coerceIn(5, 720) ?: cur.durationMinutes.takeIf { it > 0 } ?: 30
+          val updatedNote = if (cur.noteText.isBlank()) {
+            PlanEvent.buildSubtaskFallbackNote(ev, cur, startMinutes, resolvedDuration)
+          } else {
+            cur.noteText
+          }
+          updated[idx] = cur.copy(
+            title = cleanTitle,
+            startMinutes = startMinutes?.coerceIn(0, 1439),
+            durationMinutes = resolvedDuration,
+            noteText = updatedNote
+          )
+          dao.updatePlanEvent(ev.copy(subtasksJson = PlanEvent.serializeSubtasks(updated)))
+          return@withLock
+        }
+      }
+    }
+  }
+
+  suspend fun updateEventSubtaskDetails(
+    syntheticTaskId: Long,
+    newTitle: String,
+    newDurationMinutes: Int,
+    newNoteText: String,
+    newStartMinutes: Int?
+  ) {
+    subtaskMutex.withLock {
+      val events = dao.getAllPlanEventsDirect()
+      for (ev in events) {
+        val subtasks = ev.getSubtasks()
+        val idx = subtasks.indexOfFirst { PlanEvent.syntheticTaskIdForSubtask(it.id) == syntheticTaskId }
+        if (idx >= 0) {
+          val cur = subtasks[idx]
+          val updated = subtasks.toMutableList()
+          updated[idx] = cur.copy(
+            title = newTitle.trim().ifBlank { cur.title },
+            durationMinutes = newDurationMinutes.coerceIn(0, 720).let { if (it > 0) it else 30 },
+            noteText = newNoteText.trim(),
+            startMinutes = newStartMinutes?.coerceIn(0, 1439)
+          )
+          dao.updatePlanEvent(ev.copy(subtasksJson = PlanEvent.serializeSubtasks(updated)))
+          return@withLock
+        }
+      }
+    }
+  }
+
+  suspend fun deleteEventSubtask(syntheticTaskId: Long) {
+    subtaskMutex.withLock {
+      val events = dao.getAllPlanEventsDirect()
+      for (ev in events) {
+        val subtasks = ev.getSubtasks()
+        if (subtasks.any { PlanEvent.syntheticTaskIdForSubtask(it.id) == syntheticTaskId }) {
+          val updated = subtasks.filterNot { PlanEvent.syntheticTaskIdForSubtask(it.id) == syntheticTaskId }
+          dao.updatePlanEvent(ev.copy(subtasksJson = PlanEvent.serializeSubtasks(updated)))
+          return@withLock
+        }
       }
     }
   }

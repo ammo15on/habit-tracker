@@ -725,27 +725,47 @@ class HabitViewModel(
     val dayOfWeekIdx = DateUtils.getDayOfWeekIndex(date)
     val logsForDate = logs.filter { it.date == date }.associateBy { it.taskId }
 
-    // Filter tasks scheduled specifically for this date or recurring on this day
-    val matchedHabitTasks = tasks.filter { it.isScheduledFor(date, dayOfWeekIdx) }
+    // Filter tasks scheduled specifically for this date or recurring on this day.
+    // Exclude parent event rows (eventId != null) so only clean event subtasks appear in Tracker.
+    val matchedHabitTasks = tasks.filter { it.isScheduledFor(date, dayOfWeekIdx) && it.eventId == null }
 
-    // Also map applicable event subtasks as tasks in Tracker
+    // Map applicable event subtasks as first-class Tracker & 24h-timeline tasks
     val subtaskTasks = mutableListOf<HabitTask>()
     val subtaskCompletions = mutableMapOf<Long, Boolean>()
+    val subtaskTimes = mutableMapOf<Long, Long>()
     for (event in planEvents) {
       if (date >= event.startDate && date <= event.endDate) {
         for (subtask in event.getSubtasks()) {
           if (event.isSubtaskApplicableForDate(subtask, date)) {
-            val syntheticId = -(Math.abs(subtask.id.hashCode().toLong()) + 100000L)
+            val syntheticId = com.example.data.model.PlanEvent.syntheticTaskIdForSubtask(subtask.id)
+            val cleanTitle = com.example.data.model.PlanEvent.cleanSubtaskTitle(subtask.title, event.title)
+            val resolvedStart = subtask.startMinutes
+              ?: com.example.data.model.PlanEvent.parseLegacyStartMinutes(subtask.title)
+            val resolvedDuration = subtask.durationMinutes.takeIf { it > 0 }
+              ?: event.taskTargetMinutes.takeIf { it > 0 }
+              ?: 30
+            val resolvedNote = subtask.noteText.takeIf {
+              it.isNotBlank() && !com.example.data.model.PlanEvent.isLegacyGeneratedNote(it)
+            } ?: com.example.data.model.PlanEvent.buildSubtaskFallbackNote(
+              event = event,
+              subtask = subtask,
+              resolvedStartMinutes = resolvedStart,
+              resolvedDurationMinutes = resolvedDuration
+            )
+
             subtaskCompletions[syntheticId] = subtask.isCompleted
+            subtaskTimes[syntheticId] = subtask.timeSpentSeconds
             subtaskTasks.add(
               HabitTask(
                 id = syntheticId,
-                name = "${event.title}: ${subtask.title}",
+                name = cleanTitle,
                 targetDate = date,
-                targetTimeMinutes = event.taskTargetMinutes.let { if (it > 0) it else 30 },
-                noteText = event.notes.ifBlank { "Event Subtask" },
+                targetTimeMinutes = resolvedDuration,
+                noteText = resolvedNote,
                 isStarred = false,
-                isDefault = false
+                isDefault = false,
+                eventId = event.id,
+                scheduledStartMinutes = resolvedStart
               )
             )
           }
@@ -758,7 +778,7 @@ class HabitViewModel(
     val list = combinedTasks.map { task ->
       val log = logsForDate[task.id]
       val isRunning = (timerState.isRunning && timerState.taskId == task.id && timerState.date == date)
-      val dbSeconds = log?.timeSpentSeconds ?: 0L
+      val dbSeconds = if (task.id < 0) (subtaskTimes[task.id] ?: 0L) else (log?.timeSpentSeconds ?: 0L)
       val effectiveSeconds = if (timerState.taskId == task.id && timerState.date == date) {
         timerState.elapsedSeconds
       } else {
@@ -774,9 +794,10 @@ class HabitViewModel(
       )
     }
 
-    // Move finished tasks to the bottom, keeping stable order so tasks don't jump around when played
+    // Move finished tasks to the bottom; keep chronological order for scheduled tasks
     list.sortedWith(
       compareBy<TaskItemUiState> { it.isCompleted }
+        .thenBy { it.task.scheduledStartMinutes ?: Int.MAX_VALUE }
         .thenBy { it.task.id }
     )
   }.flowOn(Dispatchers.Default).stateIn(
@@ -1509,6 +1530,18 @@ class HabitViewModel(
   }
 
   fun updateTask(task: HabitTask) {
+    if (task.id < 0) {
+      viewModelScope.launch(Dispatchers.IO) {
+        repository.updateEventSubtaskDetails(
+          syntheticTaskId = task.id,
+          newTitle = task.name,
+          newDurationMinutes = task.targetTimeMinutes,
+          newNoteText = task.noteText,
+          newStartMinutes = task.scheduledStartMinutes
+        )
+      }
+      return
+    }
     viewModelScope.launch {
       repository.updateTask(task)
       if (appContext != null) {
@@ -1561,6 +1594,12 @@ class HabitViewModel(
   fun deleteTask(taskId: Long) {
     if (com.example.util.TimerManager.isTimerRunning(taskId)) {
       com.example.util.TimerManager.stopTimer()
+    }
+    if (taskId < 0) {
+      viewModelScope.launch(Dispatchers.IO) {
+        repository.deleteEventSubtask(taskId)
+      }
+      return
     }
     viewModelScope.launch {
       val task = repository.allTasks.first().find { it.id == taskId }
@@ -1618,7 +1657,7 @@ class HabitViewModel(
         val events = allPlanEvents.value
         for (ev in events) {
           for (st in ev.getSubtasks()) {
-            val synId = -(Math.abs(st.id.hashCode().toLong()) + 100000L)
+            val synId = com.example.data.model.PlanEvent.syntheticTaskIdForSubtask(st.id)
             if (synId == taskId) {
               toggleEventSubtaskComplete(ev, st.id)
               return@launch
@@ -1696,6 +1735,14 @@ class HabitViewModel(
 
   fun updateTaskSchedule(taskId: Long, startMinutes: Int?, durationMinutes: Int? = null) {
     viewModelScope.launch(Dispatchers.IO) {
+      if (taskId < 0) {
+        repository.updateEventSubtaskSchedule(
+          syntheticTaskId = taskId,
+          startMinutes = startMinutes?.coerceIn(0, 1439),
+          durationMinutes = durationMinutes?.coerceIn(5, 720)
+        )
+        return@launch
+      }
       val existing = repository.allTasks.first().find { it.id == taskId } ?: return@launch
       val clampedStart = startMinutes?.coerceIn(0, 1439)
       val clampedDuration = durationMinutes?.coerceIn(5, 720) ?: existing.targetTimeMinutes
@@ -1711,11 +1758,27 @@ class HabitViewModel(
   fun applyGeneratedPrepPlan(plan: com.example.util.GeneratedPrepPlan) {
     viewModelScope.launch(Dispatchers.IO) {
       val subtasks = plan.blocks.map { block ->
+        val cleanTitle = com.example.data.model.PlanEvent.cleanSubtaskTitle(block.title, plan.testName)
+        val timeRange = com.example.data.model.PlanEvent.formatTimeRange(block.startMinutes, block.durationMinutes)
+        val structuredNote = buildString {
+          append("${plan.testName} • $timeRange")
+          if (block.chapterName.isNotBlank()) {
+            append("\n${block.chapterName}")
+            if (block.subject.isNotBlank()) append(" (${block.subject})")
+          }
+          if (block.reason.isNotBlank()) {
+            append("\n${block.reason}")
+          }
+        }
         com.example.data.model.PlanSubtask(
-          title = "${com.example.util.TestPrepScheduleGenerator.formatMinutesShort(block.startMinutes)} • ${block.title}",
+          title = cleanTitle,
           isCompleted = false,
           targetDate = block.date,
-          assignedDates = block.date
+          assignedDates = block.date,
+          startMinutes = block.startMinutes,
+          durationMinutes = block.durationMinutes,
+          noteText = structuredNote,
+          timeSpentSeconds = 0L
         )
       }
       val event = com.example.data.model.PlanEvent(
@@ -1724,7 +1787,7 @@ class HabitViewModel(
         endDate = plan.testDate,
         taskTitle = plan.testName,
         taskTargetMinutes = 0,
-        notes = "Generated offline (${plan.window.label}) • ${plan.coveredSyllabusChapters}/${plan.totalSyllabusChapters} chapters covered • ${plan.highPriorityCount} high-priority blocks",
+        notes = "${plan.testName} • Test on ${plan.testDate}",
         subtasksJson = com.example.data.model.PlanEvent.serializeSubtasks(subtasks)
       )
       repository.insertPlanEvent(event)

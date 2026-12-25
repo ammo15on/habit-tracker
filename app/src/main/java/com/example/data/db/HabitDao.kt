@@ -172,6 +172,9 @@ interface HabitDao {
   @Query("SELECT * FROM plan_events ORDER BY startDate ASC, id ASC")
   fun getAllPlanEvents(): Flow<List<com.example.data.model.PlanEvent>>
 
+  @Query("SELECT * FROM plan_events ORDER BY startDate ASC, id ASC")
+  suspend fun getAllPlanEventsDirect(): List<com.example.data.model.PlanEvent>
+
   @Query("SELECT * FROM plan_events WHERE id = :id LIMIT 1")
   suspend fun getPlanEventById(id: Long): com.example.data.model.PlanEvent?
 
