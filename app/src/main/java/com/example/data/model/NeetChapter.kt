@@ -56,6 +56,46 @@ data class NeetChapter(
     }
     return copy(customFlags = list.joinToString(","))
   }
+
+  /** Exact toggle state for combined Toggle + Counter chips (independent of count). */
+  fun isCustomToggleChecked(buttonId: String): Boolean {
+    return customFlags.split(",").map { it.trim() }.any { it == buttonId }
+  }
+
+  /** Exact counter value for combined Toggle + Counter chips (independent of toggle). */
+  fun getCustomCountOnly(buttonId: String): Int {
+    val pair = customFlags.split(",").map { it.trim() }.find { it.startsWith("$buttonId:") }
+    return pair?.substringAfter(":")?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+  }
+
+  fun toggleCustomToggleOnly(buttonId: String): NeetChapter {
+    val list = customFlags.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
+    if (list.contains(buttonId)) {
+      list.removeAll { it == buttonId }
+    } else {
+      list.add(buttonId)
+    }
+    return copy(customFlags = list.joinToString(","))
+  }
+
+  fun updateCustomCountOnly(buttonId: String, delta: Int): NeetChapter {
+    val list = customFlags.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
+    val existingIndex = list.indexOfFirst { it.startsWith("$buttonId:") }
+    val currentCount = if (existingIndex >= 0) {
+      list[existingIndex].substringAfter(":", "0").toIntOrNull() ?: 0
+    } else 0
+    val newCount = (currentCount + delta).coerceAtLeast(0)
+    if (existingIndex >= 0) {
+      if (newCount == 0) {
+        list.removeAt(existingIndex)
+      } else {
+        list[existingIndex] = "$buttonId:$newCount"
+      }
+    } else if (newCount > 0) {
+      list.add("$buttonId:$newCount")
+    }
+    return copy(customFlags = list.joinToString(","))
+  }
   companion object {
     val SUBJECTS = listOf("Botany", "Zoology", "Physics", "Chemistry")
     val DEFAULT_CHAPTERS = listOf(

@@ -100,6 +100,7 @@ object BackupArchiveManager {
         put("isDeleted", t.isDeleted)
         put("deletedAt", t.deletedAt)
         put("isFromCalendar", t.isFromCalendar)
+        if (t.scheduledStartMinutes != null) put("scheduledStartMinutes", t.scheduledStartMinutes)
       })
     }
     root.put("tasks", tasksArray)
@@ -300,7 +301,10 @@ object BackupArchiveManager {
             eventId = if (o.has("eventId") && !o.isNull("eventId")) o.optLong("eventId") else null,
             isDeleted = o.optBoolean("isDeleted", false),
             deletedAt = o.optLong("deletedAt", 0L),
-            isFromCalendar = o.optBoolean("isFromCalendar", false)
+            isFromCalendar = o.optBoolean("isFromCalendar", false),
+            scheduledStartMinutes = if (o.has("scheduledStartMinutes") && !o.isNull("scheduledStartMinutes")) {
+              o.optInt("scheduledStartMinutes").coerceIn(0, 1439)
+            } else null
           )
         )
       }

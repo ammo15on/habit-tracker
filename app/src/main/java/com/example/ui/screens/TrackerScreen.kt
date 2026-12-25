@@ -1,7 +1,11 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -9,6 +13,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,6 +39,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -71,6 +78,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,14 +90,18 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.HabitTask
 import com.example.data.model.RatingType
@@ -100,6 +112,7 @@ import com.example.ui.components.EditTaskDialog
 import com.example.ui.components.HamburgerMenuDialog
 import com.example.ui.components.PresetsDialog
 import com.example.ui.components.TaskRowItem
+import com.example.ui.components.TrackerDayTimelineView
 import com.example.util.DateUtils
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -128,6 +141,7 @@ fun TrackerScreen(
   var expandedEventIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
   var isCompletedExpanded by remember { mutableStateOf(false) }
   var showVoiceDialog by remember { mutableStateOf(false) }
+  var isTimelineMode by rememberSaveable { mutableStateOf(false) }
 
   val isToday = remember(selectedDate) { selectedDate == DateUtils.today() }
   val prevDay = remember(selectedDate) { DateUtils.getPreviousDay(selectedDate) }
@@ -150,12 +164,64 @@ fun TrackerScreen(
 
   val isBarsVisible by viewModel.isBarsVisible.collectAsStateWithLifecycle()
   val lazyListState = rememberLazyListState()
+  val density = LocalDensity.current
 
-  val nestedScrollConnection = remember {
+  val pullThresholdPx = remember(density) { with(density) { 64.dp.toPx() } }
+  var rawPullDownPx by remember { mutableFloatStateOf(0f) }
+  var crossedPullThreshold by remember { mutableStateOf(false) }
+
+  val animatedPullPx by animateFloatAsState(
+    targetValue = rawPullDownPx.coerceIn(0f, pullThresholdPx * 1.6f),
+    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+    label = "trackerPullDownOffset"
+  )
+
+  val nestedScrollConnection = remember(isTimelineMode, pullThresholdPx) {
     object : NestedScrollConnection {
       override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+        // When user starts pulling back up while holding the pull-down indicator, absorb it first
+        if (!isTimelineMode && rawPullDownPx > 0f && available.y < 0f && source == NestedScrollSource.Drag) {
+          val next = (rawPullDownPx + available.y).coerceAtLeast(0f)
+          val consumedY = next - rawPullDownPx
+          rawPullDownPx = next
+          crossedPullThreshold = rawPullDownPx >= pullThresholdPx
+          return Offset(0f, consumedY)
+        }
         viewModel.onScrollDelta(available.y)
         return Offset.Zero
+      }
+
+      override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        if (
+          !isTimelineMode &&
+          source == NestedScrollSource.Drag &&
+          available.y > 0f &&
+          lazyListState.firstVisibleItemIndex == 0 &&
+          lazyListState.firstVisibleItemScrollOffset == 0
+        ) {
+          val damped = available.y * 0.55f
+          val next = (rawPullDownPx + damped).coerceIn(0f, pullThresholdPx * 1.6f)
+          rawPullDownPx = next
+          val crossed = next >= pullThresholdPx
+          if (crossed && !crossedPullThreshold) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+          }
+          crossedPullThreshold = crossed
+          return Offset(0f, available.y)
+        }
+        return Offset.Zero
+      }
+
+      override suspend fun onPreFling(available: Velocity): Velocity {
+        if (!isTimelineMode && rawPullDownPx > 0f) {
+          if (rawPullDownPx >= pullThresholdPx) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            isTimelineMode = true
+          }
+          rawPullDownPx = 0f
+          crossedPullThreshold = false
+        }
+        return Velocity.Zero
       }
     }
   }
@@ -226,11 +292,123 @@ fun TrackerScreen(
         }
       }
 
+      // Subtle pull-down gesture indicator (no big mode buttons)
+      if (!isTimelineMode) {
+        val pullProgress = (animatedPullPx / pullThresholdPx).coerceIn(0f, 1f)
+        val isReady = pullProgress >= 0.98f
+        Box(
+          modifier = Modifier
+            .fillMaxWidth()
+            .height((24.dp + with(density) { (animatedPullPx * 0.45f).toDp() }))
+            .pointerInput(pullThresholdPx) {
+              detectVerticalDragGestures(
+                onDragStart = {
+                  rawPullDownPx = 0f
+                  crossedPullThreshold = false
+                },
+                onDragEnd = {
+                  if (rawPullDownPx >= pullThresholdPx) {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    isTimelineMode = true
+                  }
+                  rawPullDownPx = 0f
+                  crossedPullThreshold = false
+                },
+                onDragCancel = {
+                  rawPullDownPx = 0f
+                  crossedPullThreshold = false
+                },
+                onVerticalDrag = { _, dragAmount ->
+                  val next = (rawPullDownPx + dragAmount * 0.7f).coerceIn(0f, pullThresholdPx * 1.6f)
+                  rawPullDownPx = next
+                  val crossed = next >= pullThresholdPx
+                  if (crossed && !crossedPullThreshold) {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                  }
+                  crossedPullThreshold = crossed
+                }
+              )
+            }
+            .testTag("tracker_pull_to_timeline_handle"),
+          contentAlignment = Alignment.Center
+        ) {
+          Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+          ) {
+            Box(
+              modifier = Modifier
+                .width((28.dp + (18.dp * pullProgress)))
+                .height(3.5.dp)
+                .clip(CircleShape)
+                .background(
+                  if (isReady) MaterialTheme.colorScheme.primary
+                  else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f + 0.35f * pullProgress)
+                )
+            )
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+              Icon(
+                imageVector = Icons.Default.Schedule,
+                contentDescription = null,
+                tint = if (isReady) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.58f + 0.38f * pullProgress),
+                modifier = Modifier.size(11.dp)
+              )
+              Text(
+                text = if (isReady) "Release for 24h timeline" else "Swipe down for 24h timeline",
+                style = MaterialTheme.typography.labelSmall.copy(
+                  fontSize = 9.5.sp,
+                  fontWeight = if (isReady) FontWeight.Bold else FontWeight.Medium
+                ),
+                color = if (isReady) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.58f + 0.38f * pullProgress)
+              )
+            }
+          }
+        }
+      }
+
+      AnimatedContent(
+        targetState = isTimelineMode,
+        transitionSpec = {
+          if (targetState) {
+            (slideInVertically(tween(260)) { -it / 6 } + fadeIn(tween(220))) togetherWith
+              (slideOutVertically(tween(220)) { it / 8 } + fadeOut(tween(180)))
+          } else {
+            (slideInVertically(tween(260)) { it / 6 } + fadeIn(tween(220))) togetherWith
+              (slideOutVertically(tween(220)) { -it / 8 } + fadeOut(tween(180)))
+          }
+        },
+        modifier = Modifier
+          .weight(1f)
+          .fillMaxWidth(),
+        label = "trackerViewModeTransition"
+      ) { showTimeline ->
+      if (showTimeline) {
+        TrackerDayTimelineView(
+          tasks = tasks,
+          isToday = isToday,
+          onToggleTimer = { viewModel.toggleTimer(it) },
+          onToggleComplete = { viewModel.toggleTaskComplete(it) },
+          onEditTask = { taskToEdit = it },
+          onRescheduleTask = { taskId, startMin, durMin ->
+            viewModel.updateTaskSchedule(taskId, startMin, durMin)
+          },
+          onExitTimeline = {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            isTimelineMode = false
+          },
+          modifier = Modifier.fillMaxSize()
+        )
+      } else {
       // Upper scrolling area with task counter and habits list
       Box(
         modifier = Modifier
-          .weight(1f)
-          .fillMaxWidth()
+          .fillMaxSize()
+          .offset { IntOffset(0, (animatedPullPx * 0.25f).roundToInt()) }
           .pointerInput(Unit) {
             detectHorizontalDragGestures(
               onDragStart = { totalDragX = 0f },
@@ -563,6 +741,8 @@ fun TrackerScreen(
             }
           }
         }
+      }
+      }
       }
       }
     }

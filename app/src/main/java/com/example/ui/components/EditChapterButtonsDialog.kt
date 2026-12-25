@@ -64,13 +64,14 @@ import com.example.util.ChapterButtonItem
 fun EditChapterButtonsDialog(
   buttons: List<ChapterButtonItem>,
   onToggleEnabled: (String) -> Unit,
-  onAddButton: (name: String, colorHex: Long, isCounter: Boolean) -> Unit,
+  onAddButton: (name: String, colorHex: Long, isCounter: Boolean, isToggleWithCounter: Boolean) -> Unit,
   onRemoveButton: (String) -> Unit,
   onResetDefaults: () -> Unit,
   onDismiss: () -> Unit
 ) {
   var newButtonName by remember { mutableStateOf("") }
-  var isCounterType by remember { mutableStateOf(false) }
+  // 0 = Toggle only, 1 = Counter only, 2 = Toggle + Counter
+  var selectedButtonMode by remember { mutableStateOf(0) }
   var selectedColorHex by remember { mutableLongStateOf(0xFF3B82F6) }
 
   val colorPalette = listOf(
@@ -181,7 +182,11 @@ fun EditChapterButtonsDialog(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                      text = if (btn.isCounter) "(Counter +/−)" else "(Toggle ✓)",
+                      text = when {
+                        btn.isToggleWithCounter -> "(Toggle +/−)"
+                        btn.isCounter -> "(Counter +/−)"
+                        else -> "(Toggle ✓)"
+                      },
                       fontSize = 10.sp,
                       color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                     )
@@ -265,24 +270,30 @@ fun EditChapterButtonsDialog(
 
           Spacer(modifier = Modifier.height(8.dp))
 
-          // Button Type Selector: Check Toggle vs Step Counter
-          Row(
+          // Button Type Selector: Check Toggle vs Step Counter vs Both
+          FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
           ) {
             FilterChip(
-              selected = !isCounterType,
-              onClick = { isCounterType = false },
-              label = { Text("✓ Checkmark Toggle", fontSize = 11.sp) },
-              modifier = Modifier.weight(1f),
+              selected = selectedButtonMode == 0,
+              onClick = { selectedButtonMode = 0 },
+              label = { Text("✓ Toggle", fontSize = 11.sp) },
               shape = RoundedCornerShape(8.dp)
             )
             FilterChip(
-              selected = isCounterType,
-              onClick = { isCounterType = true },
-              label = { Text("± Step Counter", fontSize = 11.sp) },
-              modifier = Modifier.weight(1f),
+              selected = selectedButtonMode == 1,
+              onClick = { selectedButtonMode = 1 },
+              label = { Text("± Counter", fontSize = 11.sp) },
               shape = RoundedCornerShape(8.dp)
+            )
+            FilterChip(
+              selected = selectedButtonMode == 2,
+              onClick = { selectedButtonMode = 2 },
+              label = { Text("✓ + ± Both", fontSize = 11.sp) },
+              shape = RoundedCornerShape(8.dp),
+              modifier = Modifier.testTag("chip_mode_toggle_counter")
             )
           }
 
@@ -327,7 +338,12 @@ fun EditChapterButtonsDialog(
           Button(
             onClick = {
               if (newButtonName.isNotBlank()) {
-                onAddButton(newButtonName.trim(), selectedColorHex, isCounterType)
+                onAddButton(
+                  newButtonName.trim(),
+                  selectedColorHex,
+                  selectedButtonMode == 1,
+                  selectedButtonMode == 2
+                )
                 newButtonName = ""
               }
             },

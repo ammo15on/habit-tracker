@@ -114,11 +114,13 @@ fun NeetSectionView(
   onDeleteScoreClick: (NeetTestScore) -> Unit,
   chapterButtons: List<ChapterButtonItem> = ChapterButtonPreferences.DEFAULT_BUTTONS,
   onToggleChapterButtonEnabled: (String) -> Unit = {},
-  onAddCustomChapterButton: (String, Long, Boolean) -> Unit = { _, _, _ -> },
+  onAddCustomChapterButton: (String, Long, Boolean, Boolean) -> Unit = { _, _, _, _ -> },
   onRemoveChapterButton: (String) -> Unit = {},
   onResetChapterButtonsToDefaults: () -> Unit = {},
   onToggleChapterCustomFlag: (NeetChapter, String) -> Unit = { _, _ -> },
   onUpdateChapterCustomCounter: (NeetChapter, String, Int) -> Unit = { _, _, _ -> },
+  onToggleChapterCustomToggleOnly: (NeetChapter, String) -> Unit = { _, _ -> },
+  onUpdateChapterCustomCountOnly: (NeetChapter, String, Int) -> Unit = { _, _, _ -> },
   allNotes: List<NoteEntity> = emptyList(),
   onOpenChapterNotes: (NeetChapter) -> Unit = {}
 ) {
@@ -193,6 +195,8 @@ fun NeetSectionView(
           onEditButtonsClick = { showEditButtonsDialog = true },
           onToggleChapterCustomFlag = onToggleChapterCustomFlag,
           onUpdateChapterCustomCounter = onUpdateChapterCustomCounter,
+          onToggleChapterCustomToggleOnly = onToggleChapterCustomToggleOnly,
+          onUpdateChapterCustomCountOnly = onUpdateChapterCustomCountOnly,
           onToggleCompleted = onToggleChapterCompleted,
           onTogglePyq = onToggleChapterPyq,
           onIncrementNcert = onIncrementChapterNcert,
@@ -248,6 +252,8 @@ private fun NeetChaptersView(
   onToggleAr: (NeetChapter) -> Unit,
   onToggleChapterCustomFlag: (NeetChapter, String) -> Unit,
   onUpdateChapterCustomCounter: (NeetChapter, String, Int) -> Unit,
+  onToggleChapterCustomToggleOnly: (NeetChapter, String) -> Unit,
+  onUpdateChapterCustomCountOnly: (NeetChapter, String, Int) -> Unit,
   onAddChapterClick: () -> Unit,
   onEditChapterClick: (NeetChapter) -> Unit,
   onDeleteChapterClick: (NeetChapter) -> Unit,
@@ -422,6 +428,8 @@ private fun NeetChaptersView(
           onToggleAr = { onToggleAr(chapter) },
           onToggleCustomFlag = { flagId -> onToggleChapterCustomFlag(chapter, flagId) },
           onUpdateCustomCounter = { flagId, delta -> onUpdateChapterCustomCounter(chapter, flagId, delta) },
+          onToggleCustomToggleOnly = { flagId -> onToggleChapterCustomToggleOnly(chapter, flagId) },
+          onUpdateCustomCountOnly = { flagId, delta -> onUpdateChapterCustomCountOnly(chapter, flagId, delta) },
           onOpenNotes = { onOpenChapterNotes(chapter) },
           onEdit = { onEditChapterClick(chapter) },
           onDelete = { onDeleteChapterClick(chapter) }
@@ -446,6 +454,8 @@ private fun ChapterItemCard(
   onToggleAr: () -> Unit,
   onToggleCustomFlag: (String) -> Unit,
   onUpdateCustomCounter: (String, Int) -> Unit,
+  onToggleCustomToggleOnly: (String) -> Unit,
+  onUpdateCustomCountOnly: (String, Int) -> Unit,
   onOpenNotes: () -> Unit = {},
   onEdit: () -> Unit,
   onDelete: () -> Unit
@@ -618,26 +628,144 @@ private fun ChapterItemCard(
               )
             }
             else -> {
-              if (btn.isCounter) {
-                CustomCounterChip(
-                  name = btn.name,
-                  count = chapter.getCustomCounter(btn.id),
-                  color = Color(btn.colorHex),
-                  onIncrement = { onUpdateCustomCounter(btn.id, 1) },
-                  onDecrement = { onUpdateCustomCounter(btn.id, -1) }
-                )
-              } else {
-                val isChecked = chapter.hasCustomFlag(btn.id)
-                TickButton(
-                  label = if (isChecked) "✓ ${btn.name}" else btn.name,
-                  isChecked = isChecked,
-                  activeColor = Color(btn.colorHex),
-                  onClick = { onToggleCustomFlag(btn.id) }
-                )
+              when {
+                btn.isToggleWithCounter -> {
+                  CustomToggleCounterChip(
+                    name = btn.name,
+                    isChecked = chapter.isCustomToggleChecked(btn.id),
+                    count = chapter.getCustomCountOnly(btn.id),
+                    color = Color(btn.colorHex),
+                    onToggle = { onToggleCustomToggleOnly(btn.id) },
+                    onIncrement = { onUpdateCustomCountOnly(btn.id, 1) },
+                    onDecrement = { onUpdateCustomCountOnly(btn.id, -1) }
+                  )
+                }
+                btn.isCounter -> {
+                  CustomCounterChip(
+                    name = btn.name,
+                    count = chapter.getCustomCounter(btn.id),
+                    color = Color(btn.colorHex),
+                    onIncrement = { onUpdateCustomCounter(btn.id, 1) },
+                    onDecrement = { onUpdateCustomCounter(btn.id, -1) }
+                  )
+                }
+                else -> {
+                  val isChecked = chapter.hasCustomFlag(btn.id)
+                  TickButton(
+                    label = if (isChecked) "✓ ${btn.name}" else btn.name,
+                    isChecked = isChecked,
+                    activeColor = Color(btn.colorHex),
+                    onClick = { onToggleCustomFlag(btn.id) }
+                  )
+                }
               }
             }
           }
         }
+      }
+    }
+  }
+}
+
+@Composable
+private fun CustomToggleCounterChip(
+  name: String,
+  isChecked: Boolean,
+  count: Int,
+  color: Color,
+  onToggle: () -> Unit,
+  onIncrement: () -> Unit,
+  onDecrement: () -> Unit,
+  modifier: Modifier = Modifier
+) {
+  val isActive = isChecked || count > 0
+  Row(
+    modifier = modifier
+      .defaultMinSize(minHeight = 48.dp)
+      .clip(RoundedCornerShape(10.dp))
+      .background(if (isActive) color.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+      .border(
+        width = 1.dp,
+        color = if (isActive) color.copy(alpha = 0.75f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.28f),
+        shape = RoundedCornerShape(10.dp)
+      ),
+    verticalAlignment = Alignment.CenterVertically
+  ) {
+    // Left half: toggle chip
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      modifier = Modifier
+        .defaultMinSize(minHeight = 48.dp)
+        .clip(RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp))
+        .background(if (isChecked) color.copy(alpha = 0.22f) else Color.Transparent)
+        .clickable { onToggle() }
+        .padding(horizontal = 10.dp, vertical = 6.dp)
+    ) {
+      Icon(
+        imageVector = Icons.Default.Check,
+        contentDescription = if (isChecked) "$name marked done" else "Mark $name done",
+        tint = if (isChecked) color else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+        modifier = Modifier.size(14.dp)
+      )
+      Spacer(modifier = Modifier.width(4.dp))
+      Text(
+        text = name,
+        fontSize = 12.sp,
+        fontWeight = if (isChecked) FontWeight.Bold else FontWeight.Medium,
+        color = if (isChecked) color else MaterialTheme.colorScheme.onSurface
+      )
+    }
+
+    // Subtle vertical divider
+    Box(
+      modifier = Modifier
+        .width(1.dp)
+        .height(24.dp)
+        .background(if (isActive) color.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
+    )
+
+    // Right half: − count + controls with 48.dp touch targets
+    IconButton(
+      onClick = onDecrement,
+      enabled = count > 0
+    ) {
+      Box(
+        modifier = Modifier
+          .size(26.dp)
+          .clip(CircleShape)
+          .background(if (count > 0) color.copy(alpha = 0.20f) else Color.Transparent),
+        contentAlignment = Alignment.Center
+      ) {
+        Text(
+          text = "−",
+          fontSize = 16.sp,
+          fontWeight = FontWeight.Bold,
+          color = if (count > 0) color else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
+        )
+      }
+    }
+
+    Text(
+      text = "${count}x",
+      fontSize = 12.sp,
+      fontWeight = FontWeight.Bold,
+      color = if (count > 0) color else MaterialTheme.colorScheme.onSurfaceVariant
+    )
+
+    IconButton(onClick = onIncrement) {
+      Box(
+        modifier = Modifier
+          .size(26.dp)
+          .clip(CircleShape)
+          .background(color.copy(alpha = 0.20f)),
+        contentAlignment = Alignment.Center
+      ) {
+        Text(
+          text = "+",
+          fontSize = 16.sp,
+          fontWeight = FontWeight.Bold,
+          color = color
+        )
       }
     }
   }

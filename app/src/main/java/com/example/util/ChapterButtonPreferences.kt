@@ -14,7 +14,8 @@ data class ChapterButtonItem(
   val colorHex: Long,
   val isBuiltIn: Boolean = false,
   val isEnabled: Boolean = true,
-  val isCounter: Boolean = false
+  val isCounter: Boolean = false,
+  val isToggleWithCounter: Boolean = false
 )
 
 class ChapterButtonPreferences(context: Context) {
@@ -50,7 +51,8 @@ class ChapterButtonPreferences(context: Context) {
             colorHex = obj.optLong("colorHex", 0xFF2563EB),
             isBuiltIn = obj.optBoolean("isBuiltIn", false),
             isEnabled = obj.optBoolean("isEnabled", true),
-            isCounter = obj.optBoolean("isCounter", false)
+            isCounter = obj.optBoolean("isCounter", false),
+            isToggleWithCounter = obj.optBoolean("isToggleWithCounter", false)
           )
         )
       }
@@ -70,6 +72,7 @@ class ChapterButtonPreferences(context: Context) {
         put("isBuiltIn", btn.isBuiltIn)
         put("isEnabled", btn.isEnabled)
         put("isCounter", btn.isCounter)
+        put("isToggleWithCounter", btn.isToggleWithCounter)
       }
       jsonArray.put(obj)
     }
@@ -85,7 +88,12 @@ class ChapterButtonPreferences(context: Context) {
     saveButtons(updated)
   }
 
-  fun addCustomButton(name: String, colorHex: Long, isCounter: Boolean) {
+  fun addCustomButton(
+    name: String,
+    colorHex: Long,
+    isCounter: Boolean,
+    isToggleWithCounter: Boolean = false
+  ) {
     val id = "custom_" + System.currentTimeMillis()
     val newButton = ChapterButtonItem(
       id = id,
@@ -93,7 +101,8 @@ class ChapterButtonPreferences(context: Context) {
       colorHex = colorHex,
       isBuiltIn = false,
       isEnabled = true,
-      isCounter = isCounter
+      isCounter = isCounter && !isToggleWithCounter,
+      isToggleWithCounter = isToggleWithCounter
     )
     val current = _buttons.value.toMutableList()
     current.add(newButton)

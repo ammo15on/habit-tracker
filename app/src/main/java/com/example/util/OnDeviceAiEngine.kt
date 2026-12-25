@@ -53,6 +53,7 @@ object OnDeviceAiEngine {
   const val Q_BIOLOGY_NCERT = "biology_ncert"
   const val Q_NEGATIVE_MARKING = "negative_marking"
   const val Q_SEVEN_DAY_PLAN = "seven_day_plan"
+  const val Q_WEIGHTAGE_TRENDS = "weightage_trends"
 
   private val HIGH_YIELD_KEYWORDS = listOf(
     "modern", "dual nature", "atoms", "nuclei", "semiconductor", "current electricity",
@@ -68,7 +69,8 @@ object OnDeviceAiEngine {
     chapters: List<NeetChapter>,
     testScores: List<NeetTestScore>,
     subjectTimes: List<SubjectTimeBreakdown>,
-    days: List<DaySummary>
+    days: List<DaySummary>,
+    weightageWindow: WeightageWindow = WeightageWindow.FIVE_YEAR
   ): List<AiPresetQuestion> {
     val readiness = computeReadinessScore(chapters, testScores, days)
     val latestScore = testScores.maxByOrNull { it.date }
@@ -85,6 +87,17 @@ object OnDeviceAiEngine {
         title = "What is my overall NEET readiness score?",
         subtitle = "Live composite: $readiness/100 across syllabus, mocks, depth & consistency",
         accentColorHex = 0xFF3B82F6,
+        isDynamicHighlight = true
+      )
+    )
+
+    list.add(
+      AiPresetQuestion(
+        id = Q_WEIGHTAGE_TRENDS,
+        category = "PYQ Pattern",
+        title = "5Y / 10Y / 15Y weightage & rising topics (${weightageWindow.shortLabel})",
+        subtitle = "Chapter marks, topic yield & shifts between ${WeightageWindow.FIFTEEN_YEAR.yearsLabel} vs ${WeightageWindow.FIVE_YEAR.yearsLabel}",
+        accentColorHex = 0xFFDC2626,
         isDynamicHighlight = true
       )
     )
@@ -224,21 +237,23 @@ object OnDeviceAiEngine {
     testScores: List<NeetTestScore>,
     subjectTimes: List<SubjectTimeBreakdown>,
     days: List<DaySummary>,
-    taskAttributions: List<TaskSubjectAttribution> = emptyList()
+    taskAttributions: List<TaskSubjectAttribution> = emptyList(),
+    weightageWindow: WeightageWindow = WeightageWindow.FIVE_YEAR
   ): AiAnalysisReport {
     return when (questionId) {
       Q_READINESS_AUDIT -> reportReadiness(chapters, testScores, subjectTimes, days)
+      Q_WEIGHTAGE_TRENDS -> reportWeightageTrends(chapters, weightageWindow)
       Q_TIME_BALANCE -> reportTimeBalance(subjectTimes, days, taskAttributions)
       Q_MOCK_TREND -> reportMockTrend(testScores, chapters)
-      Q_WEAK_CHAPTERS -> reportWeakChapters(chapters)
+      Q_WEAK_CHAPTERS -> reportWeakChapters(chapters, weightageWindow)
       Q_PRACTICE_GAPS -> reportPracticeGaps(chapters)
       Q_SPACED_REPETITION -> reportSpacedRepetition(chapters)
       Q_CONSISTENCY_CORRELATION -> reportConsistencyCorrelation(days)
-      Q_PHYSICS_STRATEGY -> reportPhysicsStrategy(chapters, testScores, subjectTimes)
-      Q_CHEMISTRY_SPLIT -> reportChemistrySplit(chapters, testScores, subjectTimes)
-      Q_BIOLOGY_NCERT -> reportBiologyNcert(chapters, testScores, subjectTimes)
+      Q_PHYSICS_STRATEGY -> reportPhysicsStrategy(chapters, testScores, subjectTimes, weightageWindow)
+      Q_CHEMISTRY_SPLIT -> reportChemistrySplit(chapters, testScores, subjectTimes, weightageWindow)
+      Q_BIOLOGY_NCERT -> reportBiologyNcert(chapters, testScores, subjectTimes, weightageWindow)
       Q_NEGATIVE_MARKING -> reportNegativeMarking(testScores)
-      Q_SEVEN_DAY_PLAN -> reportSevenDayPlan(chapters, testScores, subjectTimes, days)
+      Q_SEVEN_DAY_PLAN -> reportSevenDayPlan(chapters, testScores, subjectTimes, days, weightageWindow)
       else -> reportReadiness(chapters, testScores, subjectTimes, days)
     }
   }
@@ -328,17 +343,81 @@ object OnDeviceAiEngine {
     return current to longest
   }
 
-  private fun chapterPriorityScore(ch: NeetChapter): Int {
+  private fun chapterPriorityScore(
+    ch: NeetChapter,
+    weightageWindow: WeightageWindow = WeightageWindow.FIVE_YEAR
+  ): Int {
     var score = 0
     if (!ch.isCompleted) score += 35
-    if (!ch.isPyqDone) score += 25
-    if (!ch.isArDone) score += 15
+    if (!ch.isPyqDone) score += 22
+    if (!ch.isArDone) score += 14
     if (!ch.isExerciseDone) score += 12
     if (ch.ncertReadCount == 0 && !ch.isRevisionDone) score += 18
-    val lower = ch.name.lowercase(Locale.ROOT)
-    if (HIGH_YIELD_KEYWORDS.any { lower.contains(it) }) score += 22
+    val weightage = NeetWeightageKnowledge.matchChapter(ch.name, ch.subject)
+    if (weightage != null) {
+      score += (weightage.avgMarks(weightageWindow) * 2.2f).roundToInt()
+      if (weightage.trend() == WeightageTrend.RISING) score += 8
+    } else {
+      val lower = ch.name.lowercase(Locale.ROOT)
+      if (HIGH_YIELD_KEYWORDS.any { lower.contains(it) }) score += 22
+    }
     if (ch.subject.equals("Botany", true) || ch.subject.equals("Zoology", true)) score += 6
     return score
+  }
+
+  private fun reportWeightageTrends(
+    chapters: List<NeetChapter>,
+    window: WeightageWindow
+  ): AiAnalysisReport {
+    val topAll = NeetWeightageKnowledge.topHighYieldChapters(window, 6)
+    val rising = NeetWeightageKnowledge.ALL_CHAPTERS
+      .filter { it.trend() == WeightageTrend.RISING }
+      .sortedByDescending { it.avgQuestions5Y - it.avgQuestions15Y }
+      .take(5)
+    val pendingHigh = chapters
+      .filter { !it.isCompleted }
+      .mapNotNull { ch -> NeetWeightageKnowledge.matchChapter(ch.name, ch.subject)?.let { ch to it } }
+      .filter { it.second.priority(window) == WeightagePriority.HIGH }
+      .sortedByDescending { it.second.avgMarks(window) }
+      .take(5)
+
+    val topTopicLines = topAll.take(4).map { ch ->
+      val topTopic = ch.topics.maxByOrNull { it.shareFor(window) }
+      "${ch.chapterName} (${ch.subject}): ~${ch.avgMarks(window)}m avg — focus on ${topTopic?.topicName ?: "core concepts"} (${topTopic?.shareFor(window) ?: 0}%)"
+    }
+
+    return AiAnalysisReport(
+      questionId = Q_WEIGHTAGE_TRENDS,
+      title = "NEET Historical Weightage (${window.label})",
+      badge = window.yearsLabel,
+      accentColorHex = 0xFFDC2626,
+      headlineMetrics = listOf(
+        "Window" to window.shortLabel,
+        "High Ch." to "${NeetWeightageKnowledge.ALL_CHAPTERS.count { it.priority(window) == WeightagePriority.HIGH }}",
+        "Rising" to "${NeetWeightageKnowledge.ALL_CHAPTERS.count { it.trend() == WeightageTrend.RISING }}",
+        "Pending Hi" to "${pendingHigh.size}"
+      ),
+      sections = listOf(
+        AiAnalysisSection("Top-Yield Chapters & Key Topics (${window.shortLabel})", topTopicLines),
+        AiAnalysisSection(
+          heading = "Rising Chapters (5Y vs 15Y Shift)",
+          bullets = rising.map { ch ->
+            "${ch.chapterName} (${ch.subject}): ${String.format(Locale.getDefault(), "%.1f → %.1f Qs", ch.avgQuestions15Y, ch.avgQuestions5Y)} (${ch.trend().arrow} +${ch.avgMarks(WeightageWindow.FIVE_YEAR) - ch.avgMarks(WeightageWindow.FIFTEEN_YEAR)}m)"
+          }
+        ),
+        AiAnalysisSection(
+          heading = "Your High-Weightage Pending Chapters",
+          bullets = if (pendingHigh.isNotEmpty()) {
+            pendingHigh.map { (ch, w) ->
+              "${ch.name} (${ch.subject}) — ~${w.avgMarks(window)} marks/paper avg [Finish First]"
+            }
+          } else {
+            listOf("Every High-Priority chapter is marked complete! Shift to PYQs & timed mocks.")
+          }
+        )
+      ),
+      summaryLine = "Switch between 5Y, 10Y & 15Y in Analytics to compare recent NEET shifts against 15-year staples."
+    )
   }
 
   private fun formatHours(seconds: Long): String =
@@ -604,9 +683,12 @@ object OnDeviceAiEngine {
     )
   }
 
-  private fun reportWeakChapters(chapters: List<NeetChapter>): AiAnalysisReport {
+  private fun reportWeakChapters(
+    chapters: List<NeetChapter>,
+    weightageWindow: WeightageWindow = WeightageWindow.FIVE_YEAR
+  ): AiAnalysisReport {
     val ranked = chapters
-      .map { it to chapterPriorityScore(it) }
+      .map { it to chapterPriorityScore(it, weightageWindow) }
       .filter { it.second > 0 }
       .sortedByDescending { it.second }
 
@@ -620,13 +702,13 @@ object OnDeviceAiEngine {
 
     return AiAnalysisReport(
       questionId = Q_WEAK_CHAPTERS,
-      title = "Priority Chapter Ranker & Backlog",
+      title = "Priority Chapter Ranker (${weightageWindow.shortLabel} Pattern)",
       badge = "${incomplete.size} Pending",
       accentColorHex = 0xFFF59E0B,
       headlineMetrics = listOf(
         "Pending" to "${incomplete.size}",
         "Completed" to "${chapters.count { it.isCompleted }}",
-        "Total" to "${chapters.size}",
+        "Window" to weightageWindow.shortLabel,
         "Top Score" to "${topPick.firstOrNull()?.second ?: 0} pts"
       ),
       sections = listOf(
@@ -634,13 +716,15 @@ object OnDeviceAiEngine {
           heading = "Top Priority Chapters Right Now",
           bullets = if (topPick.isNotEmpty()) {
             topPick.map { (ch, pts) ->
+              val w = NeetWeightageKnowledge.matchChapter(ch.name, ch.subject)
+              val wTag = w?.let { " | ~${it.avgMarks(weightageWindow)}m ${it.trend().arrow}" } ?: ""
               val missing = buildList {
                 if (!ch.isCompleted) add("Theory")
                 if (!ch.isPyqDone) add("PYQs")
                 if (!ch.isArDone) add("A&R")
                 if (ch.ncertReadCount == 0 && !ch.isRevisionDone) add("NCERT")
               }.joinToString(", ")
-              "${ch.name} (${ch.subject}) — missing: $missing [Priority $pts]"
+              "${ch.name} (${ch.subject})$wTag — missing: $missing [Score $pts]"
             }
           } else {
             listOf("Every tracked chapter is completed with strong practice depth. Shift to full-syllabus mocks.")
@@ -651,7 +735,7 @@ object OnDeviceAiEngine {
           bullets = if (bySubject.isNotEmpty()) bySubject else listOf("Zero incomplete chapters remaining!")
         )
       ),
-      summaryLine = "Priority score weights incomplete status, missing PYQ/A&R/Exercise/NCERT flags, and high-yield NEET exam topics."
+      summaryLine = "Ranks chapters using ${weightageWindow.label} NEET marks weightage, rising trends, and your missing PYQ/A&R/NCERT flags."
     )
   }
 
@@ -810,17 +894,19 @@ object OnDeviceAiEngine {
   private fun reportPhysicsStrategy(
     chapters: List<NeetChapter>,
     testScores: List<NeetTestScore>,
-    subjectTimes: List<SubjectTimeBreakdown>
+    subjectTimes: List<SubjectTimeBreakdown>,
+    weightageWindow: WeightageWindow = WeightageWindow.FIVE_YEAR
   ): AiAnalysisReport {
     val phyChapters = chapters.filter { it.subject.equals("Physics", true) }
     val phyDone = phyChapters.count { it.isCompleted }
     val phyPyq = phyChapters.count { it.isPyqDone }
     val phyTime = subjectTimes.find { it.name.equals("Physics", true) }
     val latestPhy = testScores.maxByOrNull { it.date }?.physicsScore
+    val topPhy = NeetWeightageKnowledge.forSubject("Physics", weightageWindow).take(5)
 
     return AiAnalysisReport(
       questionId = Q_PHYSICS_STRATEGY,
-      title = "Physics Mastery Blueprint",
+      title = "Physics Mastery Blueprint (${weightageWindow.shortLabel})",
       badge = latestPhy?.let { "$it/180 Latest" } ?: "$phyDone/${phyChapters.size} Done",
       accentColorHex = 0xFFEF4444,
       headlineMetrics = listOf(
@@ -831,13 +917,11 @@ object OnDeviceAiEngine {
       ),
       sections = listOf(
         AiAnalysisSection(
-          heading = "Highest-Yield Physics Clusters",
-          bullets = listOf(
-            "Modern Physics & Semiconductors (30–40 marks, fastest ROI).",
-            "Current Electricity & Magnetic Effects (25–30 marks).",
-            "Ray & Wave Optics (20–25 marks).",
-            "Thermodynamics, KTG & Electrostatics (25–30 marks)."
-          )
+          heading = "Top-Weighted Physics (${weightageWindow.label})",
+          bullets = topPhy.map { w ->
+            val topT = w.topics.maxByOrNull { it.shareFor(weightageWindow) }
+            "${w.chapterName} (~${w.avgMarks(weightageWindow)}m ${w.trend().arrow}): ${topT?.topicName ?: "core"} (${topT?.shareFor(weightageWindow) ?: 0}%)"
+          }
         ),
         AiAnalysisSection(
           heading = "70/30 Active Solving Rule",
@@ -855,17 +939,19 @@ object OnDeviceAiEngine {
   private fun reportChemistrySplit(
     chapters: List<NeetChapter>,
     testScores: List<NeetTestScore>,
-    subjectTimes: List<SubjectTimeBreakdown>
+    subjectTimes: List<SubjectTimeBreakdown>,
+    weightageWindow: WeightageWindow = WeightageWindow.FIVE_YEAR
   ): AiAnalysisReport {
     val chemChapters = chapters.filter { it.subject.equals("Chemistry", true) }
     val chemDone = chemChapters.count { it.isCompleted }
     val chemPyq = chemChapters.count { it.isPyqDone }
     val chemTime = subjectTimes.find { it.name.equals("Chemistry", true) }
     val latestChem = testScores.maxByOrNull { it.date }?.chemistryScore
+    val topChem = NeetWeightageKnowledge.forSubject("Chemistry", weightageWindow).take(5)
 
     return AiAnalysisReport(
       questionId = Q_CHEMISTRY_SPLIT,
-      title = "Chemistry 3-Branch Strategy",
+      title = "Chemistry Strategy (${weightageWindow.shortLabel})",
       badge = latestChem?.let { "$it/180 Latest" } ?: "$chemDone/${chemChapters.size} Done",
       accentColorHex = 0xFFF97316,
       headlineMetrics = listOf(
@@ -876,18 +962,19 @@ object OnDeviceAiEngine {
       ),
       sections = listOf(
         AiAnalysisSection(
+          heading = "Top-Weighted Chemistry (${weightageWindow.label})",
+          bullets = topChem.map { w ->
+            val topT = w.topics.maxByOrNull { it.shareFor(weightageWindow) }
+            "${w.chapterName} (~${w.avgMarks(weightageWindow)}m ${w.trend().arrow}): ${topT?.topicName ?: "core"} (${topT?.shareFor(weightageWindow) ?: 0}%)"
+          }
+        ),
+        AiAnalysisSection(
           heading = "Recommended Branch Split (40 / 35 / 25)",
           bullets = listOf(
             "Organic (40%): Master GOC, electrophiles/nucleophiles & reagent flashcards (Aldol, Cannizzaro, Reimer-Tiemann).",
             "Physical (35%): Timed mental arithmetic for Electrochemistry, Kinetics, Solutions & Thermodynamics.",
-            "Inorganic (25%): Verbatim NCERT Chemical Bonding, Coordination Compounds, d/f & p-Block exception tables."
-          )
-        ),
-        AiAnalysisSection(
-          heading = "Your Next Move",
-          bullets = listOf(
-            "Pending Chemistry chapters: ${chemChapters.filter { !it.isCompleted }.take(3).joinToString(", ") { it.name }.ifBlank { "All complete!" }}.",
-            "Re-read Inorganic NCERT exception boxes once every 7 days."
+            "Inorganic (25%): Verbatim NCERT Chemical Bonding, Coordination Compounds, d/f & p-Block exception tables.",
+            "Pending Chemistry: ${chemChapters.filter { !it.isCompleted }.take(3).joinToString(", ") { it.name }.ifBlank { "All complete!" }}."
           )
         )
       ),
@@ -898,17 +985,21 @@ object OnDeviceAiEngine {
   private fun reportBiologyNcert(
     chapters: List<NeetChapter>,
     testScores: List<NeetTestScore>,
-    subjectTimes: List<SubjectTimeBreakdown>
+    subjectTimes: List<SubjectTimeBreakdown>,
+    weightageWindow: WeightageWindow = WeightageWindow.FIVE_YEAR
   ): AiAnalysisReport {
     val bioChapters = chapters.filter { it.subject.equals("Botany", true) || it.subject.equals("Zoology", true) }
     val bioDone = bioChapters.count { it.isCompleted }
     val multiReads = bioChapters.count { it.ncertReadCount >= 3 }
     val bioSecs = subjectTimes.filter { it.name == "Botany" || it.name == "Zoology" }.sumOf { it.seconds }
     val latestBio = testScores.maxByOrNull { it.date }?.let { it.botanyScore + it.zoologyScore }
+    val topBio = (NeetWeightageKnowledge.forSubject("Botany", weightageWindow).take(3) +
+      NeetWeightageKnowledge.forSubject("Zoology", weightageWindow).take(3))
+      .sortedByDescending { it.avgQuestions(weightageWindow) }
 
     return AiAnalysisReport(
       questionId = Q_BIOLOGY_NCERT,
-      title = "Biology 360/360 NCERT Plan",
+      title = "Biology 360/360 NCERT Plan (${weightageWindow.shortLabel})",
       badge = latestBio?.let { "$it/360 Latest" } ?: "$bioDone/${bioChapters.size} Done",
       accentColorHex = 0xFF22C55E,
       headlineMetrics = listOf(
@@ -919,13 +1010,11 @@ object OnDeviceAiEngine {
       ),
       sections = listOf(
         AiAnalysisSection(
-          heading = "High-Weightage Units",
-          bullets = listOf(
-            "Genetics & Molecular Basis of Inheritance (45–50 marks).",
-            "Human Physiology (40–45 marks).",
-            "Plant Physiology — Photosynthesis & Respiration (30–35 marks).",
-            "Biotechnology & Ecology (45–55 marks combined)."
-          )
+          heading = "Top-Weighted Biology (${weightageWindow.label})",
+          bullets = topBio.map { w ->
+            val topT = w.topics.maxByOrNull { it.shareFor(weightageWindow) }
+            "${w.chapterName} (~${w.avgMarks(weightageWindow)}m ${w.trend().arrow}): ${topT?.topicName ?: "core"} (${topT?.shareFor(weightageWindow) ?: 0}%)"
+          }
         ),
         AiAnalysisSection(
           heading = "Line-by-Line NCERT Protocol",
@@ -979,10 +1068,11 @@ object OnDeviceAiEngine {
     chapters: List<NeetChapter>,
     testScores: List<NeetTestScore>,
     subjectTimes: List<SubjectTimeBreakdown>,
-    days: List<DaySummary>
+    days: List<DaySummary>,
+    weightageWindow: WeightageWindow = WeightageWindow.FIVE_YEAR
   ): AiAnalysisReport {
     val prioritized = chapters
-      .map { it to chapterPriorityScore(it) }
+      .map { it to chapterPriorityScore(it, weightageWindow) }
       .filter { it.second > 0 }
       .sortedByDescending { it.second }
       .map { it.first }

@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -60,6 +61,10 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -111,6 +116,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -146,7 +152,11 @@ import androidx.compose.material.icons.filled.Insights
 import com.example.ui.theme.RatingAverageGrey
 import com.example.ui.theme.RatingBestGreen
 import com.example.ui.theme.RatingWorstBlack
+import com.example.ui.components.ScheduleInputMode
+import com.example.ui.components.TestPrepScheduleDialog
+import com.example.ui.components.WeightageExplorerCard
 import com.example.util.AiAnalysisReport
+import com.example.util.WeightageWindow
 import com.example.util.AiPresetQuestion
 import com.example.util.DateUtils
 import kotlinx.coroutines.launch
@@ -177,8 +187,12 @@ fun DetailScreen(
   val hasTimelineLoaded by viewModel.hasTimelineLoaded.collectAsStateWithLifecycle()
   val chapterButtons by viewModel.chapterButtons.collectAsStateWithLifecycle()
   val aiPresetQuestions by viewModel.aiPresetQuestions.collectAsStateWithLifecycle()
+  val selectedWeightageWindow by viewModel.selectedWeightageWindow.collectAsStateWithLifecycle()
+  val allTasksState by viewModel.allTasksState.collectAsStateWithLifecycle()
 
   var activeAiReport by remember { mutableStateOf<AiAnalysisReport?>(null) }
+  var showScheduleGenerator by remember { mutableStateOf(false) }
+  var scheduleInitialMode by remember { mutableStateOf<ScheduleInputMode?>(null) }
   var taskAttributionToCategorize by remember { mutableStateOf<TaskSubjectAttribution?>(null) }
   var selectedDateForTasks by remember { mutableStateOf<String?>(null) }
   val dayTasks by remember(selectedDateForTasks, daysAnalytics) {
@@ -428,11 +442,15 @@ fun DetailScreen(
             testScores = neetScores,
             chapterButtons = chapterButtons,
             onToggleChapterButtonEnabled = { viewModel.toggleChapterButtonEnabled(it) },
-            onAddCustomChapterButton = { name, colorHex, isCounter -> viewModel.addCustomChapterButton(name, colorHex, isCounter) },
+            onAddCustomChapterButton = { name, colorHex, isCounter, isToggleWithCounter ->
+              viewModel.addCustomChapterButton(name, colorHex, isCounter, isToggleWithCounter)
+            },
             onRemoveChapterButton = { viewModel.removeChapterButton(it) },
             onResetChapterButtonsToDefaults = { viewModel.resetChapterButtonsToDefaults() },
             onToggleChapterCustomFlag = { chapter, btnId -> viewModel.toggleChapterCustomFlag(chapter, btnId) },
             onUpdateChapterCustomCounter = { chapter, btnId, delta -> viewModel.updateChapterCustomCounter(chapter, btnId, delta) },
+            onToggleChapterCustomToggleOnly = { chapter, btnId -> viewModel.toggleChapterCustomToggleOnly(chapter, btnId) },
+            onUpdateChapterCustomCountOnly = { chapter, btnId, delta -> viewModel.updateChapterCustomCountOnly(chapter, btnId, delta) },
             onToggleChapterCompleted = {
               haptic.performHapticFeedback(HapticFeedbackType.LongPress)
               viewModel.toggleChapterCompleted(it)
@@ -499,6 +517,13 @@ fun DetailScreen(
             },
             days = daysAnalytics,
             presetQuestions = aiPresetQuestions,
+            weightageWindow = selectedWeightageWindow,
+            onWeightageWindowChange = { viewModel.setWeightageWindow(it) },
+            onOpenScheduleGenerator = { mode ->
+              haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+              scheduleInitialMode = mode
+              showScheduleGenerator = true
+            },
             onPresetQuestionClick = { question ->
               haptic.performHapticFeedback(HapticFeedbackType.LongPress)
               viewModel.runOnDeviceAiPreset(question.id) { report ->
@@ -509,6 +534,23 @@ fun DetailScreen(
         }
       }
     }
+  }
+
+  if (showScheduleGenerator) {
+    TestPrepScheduleDialog(
+      initialMode = scheduleInitialMode,
+      initialWindow = selectedWeightageWindow,
+      userChapters = neetChapters,
+      allNotes = allNotes,
+      testScores = neetScores,
+      subjectTimes = subjectTimeBreakdown,
+      existingTasks = allTasksState,
+      onApplyPlan = { plan ->
+        viewModel.applyGeneratedPrepPlan(plan)
+        onNavigateToDate(plan.startDate)
+      },
+      onDismiss = { showScheduleGenerator = false }
+    )
   }
 
   // On-Device AI Analysis Report Popup Sheet
@@ -929,6 +971,7 @@ private fun TimelineSectionView(
 // -------------------------------------------------------------
 // REFINED ANALYTICS SECTION (Rich progress data & focused AI coach)
 // -------------------------------------------------------------
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AnalyticsSectionView(
   chapters: List<NeetChapter>,
@@ -940,6 +983,9 @@ private fun AnalyticsSectionView(
   onTaskCategoryClick: (TaskSubjectAttribution) -> Unit = {},
   days: List<DaySummary>,
   presetQuestions: List<AiPresetQuestion> = emptyList(),
+  weightageWindow: WeightageWindow = WeightageWindow.FIVE_YEAR,
+  onWeightageWindowChange: (WeightageWindow) -> Unit = {},
+  onOpenScheduleGenerator: (ScheduleInputMode?) -> Unit = {},
   onPresetQuestionClick: (AiPresetQuestion) -> Unit = {}
 ) {
   val haptic = LocalHapticFeedback.current
@@ -984,6 +1030,264 @@ private fun AnalyticsSectionView(
     contentPadding = PaddingValues(bottom = bottomClearance),
     verticalArrangement = Arrangement.spacedBy(14.dp)
   ) {
+      // 0. TEST PREP SCHEDULE GENERATOR (Aesthetic Hero Card — Offline OCR Image / PDF / Text)
+      item(key = "test_prep_schedule_generator_card") {
+        val primary = MaterialTheme.colorScheme.primary
+        val tertiary = MaterialTheme.colorScheme.tertiary
+        val surfaceContainer = MaterialTheme.colorScheme.surface
+        val heroBrush = Brush.linearGradient(
+          colors = listOf(
+            primary.copy(alpha = 0.14f),
+            tertiary.copy(alpha = 0.10f),
+            surfaceContainer
+          ),
+          start = Offset(0f, 0f),
+          end = Offset(900f, 600f)
+        )
+        Surface(
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("analytics_schedule_generator_card"),
+          shape = RoundedCornerShape(22.dp),
+          color = Color.Transparent,
+          tonalElevation = 2.dp,
+          border = BorderStroke(1.dp, primary.copy(alpha = 0.28f))
+        ) {
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .background(heroBrush)
+          ) {
+            // Subtle atmospheric glow orb in top-right corner
+            Box(
+              modifier = Modifier
+                .size(150.dp)
+                .align(Alignment.TopEnd)
+                .clip(CircleShape)
+                .background(
+                  Brush.radialGradient(
+                    colors = listOf(
+                      primary.copy(alpha = 0.18f),
+                      tertiary.copy(alpha = 0.06f),
+                      Color.Transparent
+                    )
+                  )
+                )
+            )
+
+            Column(
+              modifier = Modifier.padding(16.dp),
+              verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+              // Top row: glowing icon badge + title + subtle offline badge
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+              ) {
+                Row(
+                  modifier = Modifier.weight(1f),
+                  verticalAlignment = Alignment.CenterVertically
+                ) {
+                  Box(
+                    modifier = Modifier
+                      .size(44.dp)
+                      .clip(RoundedCornerShape(14.dp))
+                      .background(
+                        Brush.linearGradient(
+                          colors = listOf(primary, tertiary)
+                        )
+                      ),
+                    contentAlignment = Alignment.Center
+                  ) {
+                    Icon(
+                      imageVector = Icons.Default.AutoAwesome,
+                      contentDescription = null,
+                      tint = MaterialTheme.colorScheme.onPrimary,
+                      modifier = Modifier.size(22.dp)
+                    )
+                  }
+                  Spacer(modifier = Modifier.width(12.dp))
+                  Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                      text = "Test Prep Planner",
+                      style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-0.3).sp
+                      ),
+                      color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                      text = "Auto-fill your 24h grid from any test syllabus",
+                      style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                      color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                  }
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Surface(
+                  shape = RoundedCornerShape(50),
+                  color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                  border = BorderStroke(1.dp, primary.copy(alpha = 0.25f))
+                ) {
+                  Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                  ) {
+                    Icon(
+                      imageVector = Icons.Default.Lock,
+                      contentDescription = null,
+                      tint = primary,
+                      modifier = Modifier.size(10.dp)
+                    )
+                    Text(
+                      text = "OFFLINE",
+                      fontSize = 9.sp,
+                      fontWeight = FontWeight.ExtraBold,
+                      letterSpacing = 0.6.sp,
+                      color = primary
+                    )
+                  }
+                }
+              }
+
+              // Insight summary pill chips row
+              FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+              ) {
+                Surface(
+                  shape = RoundedCornerShape(50),
+                  color = primary.copy(alpha = 0.10f)
+                ) {
+                  Text(
+                    text = "${weightageWindow.shortLabel} Weightage",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = primary,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                  )
+                }
+                Surface(
+                  shape = RoundedCornerShape(50),
+                  color = tertiary.copy(alpha = 0.12f)
+                ) {
+                  Text(
+                    text = "Open-Slot Smart Fit",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tertiary,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                  )
+                }
+                Surface(
+                  shape = RoundedCornerShape(50),
+                  color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                ) {
+                  Text(
+                    text = "100% Syllabus Coverage",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                  )
+                }
+              }
+
+              // Three balanced tactile action tiles
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+              ) {
+                val actions = listOf(
+                  Triple(
+                    "Scan Image",
+                    "Photo OCR",
+                    ScheduleInputMode.IMAGE
+                  ) to Pair(Icons.Default.Image, "btn_analytics_gen_image"),
+                  Triple(
+                    "Import PDF",
+                    "Multi-page",
+                    ScheduleInputMode.PDF
+                  ) to Pair(Icons.Default.Description, "btn_analytics_gen_pdf"),
+                  Triple(
+                    "Paste Text",
+                    "Syllabus",
+                    ScheduleInputMode.TEXT
+                  ) to Pair(Icons.Default.EditNote, "btn_analytics_gen_text")
+                )
+
+                actions.forEachIndexed { idx, (meta, iconAndTag) ->
+                  val (title, subtitle, mode) = meta
+                  val (icon, tag) = iconAndTag
+                  val accent = when (idx) {
+                    0 -> primary
+                    1 -> tertiary
+                    else -> MaterialTheme.colorScheme.secondary
+                  }
+                  Surface(
+                    onClick = { onOpenScheduleGenerator(mode) },
+                    modifier = Modifier
+                      .weight(1f)
+                      .defaultMinSize(minHeight = 82.dp)
+                      .testTag(tag),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                    tonalElevation = 1.dp,
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.22f))
+                  ) {
+                    Column(
+                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                      horizontalAlignment = Alignment.CenterHorizontally,
+                      verticalArrangement = Arrangement.Center
+                    ) {
+                      Box(
+                        modifier = Modifier
+                          .size(34.dp)
+                          .clip(CircleShape)
+                          .background(accent.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
+                      ) {
+                        Icon(
+                          imageVector = icon,
+                          contentDescription = title,
+                          tint = accent,
+                          modifier = Modifier.size(18.dp)
+                        )
+                      }
+                      Spacer(modifier = Modifier.height(6.dp))
+                      Text(
+                        text = title,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                      )
+                      Text(
+                        text = subtitle,
+                        fontSize = 9.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                      )
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // 0b. 5Y / 10Y / 15Y HISTORICAL WEIGHTAGE EXPLORER
+      item(key = "historical_weightage_explorer") {
+        WeightageExplorerCard(
+          selectedWindow = weightageWindow,
+          onWindowSelected = onWeightageWindowChange
+        )
+      }
+
       // 1. HOME SCREEN WIDGET COMPONENT (Chapters, PYQ, NCERT completed out of total)
       item(key = "neet_widget_component") {
         NeetProgressWidgetCard(

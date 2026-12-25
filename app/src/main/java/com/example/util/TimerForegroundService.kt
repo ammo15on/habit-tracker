@@ -89,80 +89,115 @@ class TimerForegroundService : Service() {
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     val action = intent?.action
     createNotificationChannel(this)
+    TimerManager.ensureInitialized(this)
 
     when (action) {
       ACTION_STOP_SERVICE -> {
         stopSelfAndClear()
         return START_NOT_STICKY
       }
+      ACTION_STOP -> {
+        TimerManager.stopTimer()
+        stopSelfAndClear()
+        return START_NOT_STICKY
+      }
       ACTION_PAUSE -> {
-        TimerManager.ensureInitialized(this)
         TimerManager.pauseTimer(updateNotification = false)
-        releaseWakeLock()
         val state = TimerManager.activeTimerState.value
-        val taskName = state.taskName.ifBlank { "Study Task" }
-        val elapsed = state.currentTotalSeconds
-        showDetachedPausedNotification(taskName, elapsed)
+        if (state.taskId == null) {
+          stopSelfAndClear()
+        } else {
+          showDetachedPausedNotification(state.taskName.ifBlank { "Study Task" }, state.elapsedSeconds)
+        }
         return START_NOT_STICKY
       }
       ACTION_SHOW_PAUSED -> {
-        releaseWakeLock()
         val state = TimerManager.activeTimerState.value
-        val taskName = intent.getStringExtra(EXTRA_TASK_NAME)
-          ?: state.taskName.ifBlank { "Study Task" }
-        val elapsed = if (intent.hasExtra(EXTRA_ELAPSED_SECONDS)) {
-          intent.getLongExtra(EXTRA_ELAPSED_SECONDS, 0L)
+        if (state.taskId == null) {
+          stopSelfAndClear()
+          return START_NOT_STICKY
+        }
+        val taskName = state.taskName.ifBlank {
+          intent.getStringExtra(EXTRA_TASK_NAME) ?: "Study Task"
+        }
+        val elapsed = if (state.isRunning) {
+          TimerManager.computeLiveElapsedSeconds(state)
         } else {
-          state.currentTotalSeconds
+          state.elapsedSeconds
         }
         showDetachedPausedNotification(taskName, elapsed)
         return START_NOT_STICKY
       }
       ACTION_RESUME -> {
-        TimerManager.ensureInitialized(this)
         TimerManager.resumeTimer(triggerServiceStart = false)
-        val state = TimerManager.activeTimerState.value
-        val taskName = state.taskName.ifBlank { "Study Task" }
-        val baseStartEpoch = if (state.startEpochMs > 0L) {
-          state.startEpochMs
+        val liveState = TimerManager.activeTimerState.value
+        if (liveState.taskId == null || !liveState.isRunning) {
+          stopSelfAndClear()
+          return START_NOT_STICKY
+        }
+        val liveElapsed = TimerManager.computeLiveElapsedSeconds(liveState)
+        val baseStartEpoch = if (liveState.startEpochMs > 0L) {
+          liveState.startEpochMs
         } else {
-          System.currentTimeMillis() - (state.currentTotalSeconds * 1000L)
+          System.currentTimeMillis() - (liveElapsed * 1000L)
         }
         acquireWakeLock()
         val notification = buildNotification(
           context = this,
-          taskName = taskName,
+          taskName = liveState.taskName.ifBlank { "Study Task" },
           baseStartEpoch = baseStartEpoch,
-          elapsedSeconds = state.currentTotalSeconds,
+          elapsedSeconds = liveElapsed,
           isPaused = false
         )
         startForegroundCompat(notification)
-        return START_STICKY
-      }
-      ACTION_STOP -> {
-        TimerManager.ensureInitialized(this)
-        TimerManager.stopTimer()
-        stopSelfAndClear()
         return START_NOT_STICKY
       }
     }
 
-    val isPaused = intent?.getBooleanExtra(EXTRA_IS_PAUSED, false) ?: false
-    val taskName = intent?.getStringExtra(EXTRA_TASK_NAME)?.takeIf { it.isNotBlank() } ?: "Study Task"
-    val baseStartEpoch = intent?.getLongExtra(EXTRA_BASE_START_EPOCH, System.currentTimeMillis()) ?: System.currentTimeMillis()
-    val elapsedSeconds = intent?.getLongExtra(EXTRA_ELAPSED_SECONDS, 0L) ?: 0L
+    // Standard start or null intent: ALWAYS verify authoritative live state so stale/delayed intents
+    // cannot resurrect a stopped or paused timer as running.
+    val intentSeq = intent?.getLongExtra(EXTRA_STATE_SEQ, -1L) ?: -1L
+    val currentSeq = TimerManager.currentSequence()
+    val liveState = TimerManager.activeTimerState.value.let { mem ->
+      if (mem.taskId != null) mem else TimerManager.readPersistedState(this)
+    }
 
-    if (isPaused) {
-      releaseWakeLock()
-      showDetachedPausedNotification(taskName, elapsedSeconds)
+    if (liveState.taskId == null) {
+      stopSelfAndClear()
       return START_NOT_STICKY
     }
 
+    if (intentSeq in 0L until currentSeq && !liveState.isRunning) {
+      if (!TimerManager.isPausedNotificationDismissed(this)) {
+        showDetachedPausedNotification(liveState.taskName.ifBlank { "Study Task" }, liveState.elapsedSeconds)
+      } else {
+        stopSelfAndClear()
+      }
+      return START_NOT_STICKY
+    }
+
+    if (!liveState.isRunning) {
+      if (!TimerManager.isPausedNotificationDismissed(this)) {
+        showDetachedPausedNotification(liveState.taskName.ifBlank { "Study Task" }, liveState.elapsedSeconds)
+      } else {
+        stopSelfAndClear()
+      }
+      return START_NOT_STICKY
+    }
+
+    val liveElapsed = TimerManager.computeLiveElapsedSeconds(liveState)
+    val baseStartEpoch = if (liveState.startEpochMs > 0L) {
+      liveState.startEpochMs
+    } else {
+      System.currentTimeMillis() - (liveElapsed * 1000L)
+    }
+    val taskName = liveState.taskName.ifBlank { "Study Task" }
+
     acquireWakeLock()
-    val notification = buildNotification(this, taskName, baseStartEpoch, elapsedSeconds, isPaused = false)
+    val notification = buildNotification(this, taskName, baseStartEpoch, liveElapsed, isPaused = false)
     startForegroundCompat(notification)
 
-    return START_STICKY
+    return START_NOT_STICKY
   }
 
   fun showDetachedPausedNotification(taskName: String, elapsedSeconds: Long) {
@@ -231,6 +266,7 @@ class TimerForegroundService : Service() {
     const val EXTRA_BASE_START_EPOCH = "extra_base_start_epoch"
     const val EXTRA_ELAPSED_SECONDS = "extra_elapsed_seconds"
     const val EXTRA_IS_PAUSED = "extra_is_paused"
+    const val EXTRA_STATE_SEQ = "extra_state_seq"
 
     @Volatile
     private var activeInstance: TimerForegroundService? = null
@@ -334,6 +370,8 @@ class TimerForegroundService : Service() {
         setInt(R.id.notif_stopwatch_icon, "setColorFilter", accentColor)
 
         if (isPaused) {
+          // Explicitly stop the chronometer before hiding it so SystemUI never keeps stale ticks cached
+          setChronometer(R.id.notif_chronometer, SystemClock.elapsedRealtime() - (elapsedSeconds * 1000L), null, false)
           setViewVisibility(R.id.notif_chronometer, View.GONE)
           setViewVisibility(R.id.notif_paused_time, View.VISIBLE)
           setTextViewText(R.id.notif_paused_time, "$formatted • Paused")
@@ -350,7 +388,6 @@ class TimerForegroundService : Service() {
           setTextViewText(R.id.notif_btn_toggle_text, "Pause")
         }
 
-        // Dynamic theme-matched pill colors
         setInt(R.id.notif_btn_toggle_bg, "setColorFilter", primaryColor)
         setInt(R.id.notif_btn_toggle_icon, "setColorFilter", onToggleColor)
         setTextColor(R.id.notif_btn_toggle_text, onToggleColor)
@@ -371,7 +408,7 @@ class TimerForegroundService : Service() {
       elapsedSeconds: Long,
       isPaused: Boolean
     ): Notification {
-      val formatted = DateUtils.formatTime(elapsedSeconds)
+      val formatted = DateUtils.formatTime(elapsedSeconds.coerceAtLeast(0L))
       val primaryColor = getThemePrimaryColor(context)
       val accentColor = ensureReadableAccentColor(primaryColor, isSystemNightMode(context))
 
@@ -441,8 +478,8 @@ class TimerForegroundService : Service() {
         builder.setDeleteIntent(dismissPendingIntent)
         builder.setUsesChronometer(false)
         builder.setShowWhen(false)
+        builder.setWhen(0L)
       } else {
-        // Use system chronometer when running so Android OS displays live stopwatch in header & status bar
         val effectiveBase = if (baseStartEpoch > 0L) {
           baseStartEpoch
         } else {
@@ -461,7 +498,8 @@ class TimerForegroundService : Service() {
       taskName: String,
       baseStartEpoch: Long,
       elapsedSeconds: Long,
-      isPaused: Boolean = false
+      isPaused: Boolean = false,
+      stateSeq: Long = TimerManager.currentSequence()
     ) {
       try {
         if (isPaused) {
@@ -473,6 +511,7 @@ class TimerForegroundService : Service() {
           putExtra(EXTRA_BASE_START_EPOCH, baseStartEpoch)
           putExtra(EXTRA_ELAPSED_SECONDS, elapsedSeconds)
           putExtra(EXTRA_IS_PAUSED, false)
+          putExtra(EXTRA_STATE_SEQ, stateSeq)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
           try {
@@ -521,7 +560,7 @@ class TimerForegroundService : Service() {
     fun stop(context: Context) {
       try {
         val runningInstance = activeInstance
-        if (runningInstance != null && isForegroundRunning) {
+        if (runningInstance != null) {
           runningInstance.stopSelfAndClear()
           return
         }
@@ -529,6 +568,9 @@ class TimerForegroundService : Service() {
       try {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         manager?.cancel(NOTIFICATION_ID)
+      } catch (_: Exception) {}
+      try {
+        context.stopService(Intent(context, TimerForegroundService::class.java))
       } catch (_: Exception) {}
     }
   }

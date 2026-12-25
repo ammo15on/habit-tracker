@@ -1,13 +1,14 @@
-# Habit & Study Tracker (Android) - v7.9
+# Habit & Study Tracker (Android) - v8.0
 
-A modern, offline-first Android application built with **Kotlin** and **Jetpack Compose (Material Design 3)** for daily habit tracking, NEET preparation schedules, interactive time tracking, syllabus completion, home screen widgets, enhanced offline On-Device AI insights, robust voice assistant intent parsing, organized study notes with fuzzy search & highlighting, and productivity analytics.
+A modern, offline-first Android application built with **Kotlin** and **Jetpack Compose (Material Design 3)** for daily habit tracking, NEET preparation schedules, a swipe-down 24-hour zoomable timeline, interactive time tracking, syllabus completion with toggle-and-counter chips, home screen widgets, enhanced offline On-Device AI insights with 5/10/15-year weightage trends, an offline OCR Test Prep Planner, organized study notes with fuzzy search & highlighting, and productivity analytics.
 
 ---
 
-## 📱 Pre-Built APKs (v7.9 & Version History)
+## 📱 Pre-Built APKs (v8.0 & Version History)
 
 The compiled Android application packages are available directly in the repository, preserving all historical releases:
-- **v7.9 Latest Release (Calendar Sync Separation, Offline AI Analysis Sheet, Multi-Line Notification, Unified Hamburger, Larger Tab Headings & Notes Fuzzy Search)**: [`apk/habit-tracker-v7.9.apk`](apk/habit-tracker-v7.9.apk)
+- **v8.0 Latest Release (Timer Sync Fix, Toggle+Counter Chips, Swipe-Down 24h Zoomable Timeline, 5/10/15Y NEET Weightage & Aesthetic Offline Test Prep Planner)**: [`apk/habit-tracker-v8.0.apk`](apk/habit-tracker-v8.0.apk)
+- **v7.9 Release (Calendar Sync Separation, Offline AI Analysis Sheet, Multi-Line Notification, Unified Hamburger, Larger Tab Headings & Notes Fuzzy Search)**: [`apk/habit-tracker-v7.9.apk`](apk/habit-tracker-v7.9.apk)
 - **v7.8 Release (Edge-to-Edge Chrome, Simultaneous Bar Hide, Snapshot Cache, AI Overrides & Voice Sync)**: [`apk/habit-tracker-v7.8.apk`](apk/habit-tracker-v7.8.apk)
 - **v7.7 Release (Unified Timeline, Month Selector, Inline Headers, Floating Nav & Task Sync)**: [`apk/habit-tracker-v7.7.apk`](apk/habit-tracker-v7.7.apk)
 - **v7.6 Release (Instant App Opening, Lag-Free Tabs, Stopwatch Notification & Themed Pills)**: [`apk/habit-tracker-v7.6.apk`](apk/habit-tracker-v7.6.apk)
@@ -32,7 +33,32 @@ The compiled Android application packages are available directly in the reposito
 - **Debug/Signed APK Output**: `app/build/outputs/apk/debug/app-debug.apk`
 - **Compatibility**: Android 7.0+ (API level 24+)
 - **Architecture**: Universal APK
-- **Version**: `7.9` (Version Code 23)
+- **Version**: `8.0` (Version Code 24)
+
+---
+
+## 🚀 Release v8.0 - Timer Notification Sync, Toggle+Counter Chips, Swipe-Down 24h Timeline, 5/10/15Y Weightage & Aesthetic Offline Test Prep Planner
+
+Built as the successor to **v7.9** with updated **v8.0** version badge in Settings & Hub:
+
+### 1. Bulletproof Timer Notification Pause / Resume / Stop Sync
+- **Exact State Sequencing**: Added synchronized state sequence tracking and immediate synchronous persistence (`commit()`) in `TimerManager`, capturing exact wall-clock elapsed seconds before pausing or stopping.
+- **No Stale Running Notifications**: Switched `TimerForegroundService` to `START_NOT_STICKY`, validated live/persisted state on every service intent, and explicitly halted the hidden `Chronometer` when paused so stopped/paused timers never resurrect or show stale paused values.
+
+### 2. Combined Toggle + Counter Chapter Chips
+- **3-Way Custom Chip Builder**: Updated NEET chapter button customization to support **Toggle**, **Counter**, and combined **Toggle + Counter** chips (`isToggleWithCounter`) with independent checkmark toggle pills and `− / count / +` stepper controls (`48.dp` touch targets).
+
+### 3. Swipe-Down 24-Hour Zoomable Tracker Timeline
+- **Gesture-Driven Switching**: Replaced the large mode toggle buttons in Tracker with a smooth **swipe-down gesture** (plus a subtle pull handle) to reveal the 24-hour day grid, and a compact swipe/tap handle on top of the timeline to return to your task list.
+- **Precision Scheduling**: Features a 24-hour left-side ruler, two-finger pinch and `+/−` zoom with dynamic sub-hour ticks (`60m`/`30m`/`15m`/`5m`), exact minute drag-to-move (`15m`/`5m`/`1m` snap), bottom-edge resize handle, overlap lanes, live current-time line, and collapsible unscheduled task tray backed by non-destructive Room DB **v18** (`scheduledStartMinutes`).
+
+### 4. Offline 5-, 10-, and 15-Year NEET Weightage Knowledge
+- **Curated Historical Dataset**: Added `NeetWeightageKnowledge` covering Physics, Chemistry, Botany, and Zoology across 5-year (2020–2024), 10-year (2015–2024), and 15-year (2010–2024) windows with topic-wise percentage breakdowns, trends, and average marks/questions.
+- **Analytics & AI Integration**: Added an interactive `WeightageExplorerCard` (`5Y | 10Y | 15Y`) and wired historical weightages directly into `OnDeviceAiEngine` preset reports and priority scoring.
+
+### 5. Aesthetic Offline Test Prep Planner (Image OCR / PDF / Text)
+- **On-Device OCR & Smart Scheduler**: Integrated offline **ML Kit Text Recognition** + `PdfRenderer` multi-page scanning (`OfflineScheduleOcrParser`) and `TestPrepScheduleGenerator` to detect test dates and chapters, analyze NEET progress, notes, mock scores, and time logs, and arrange daily study blocks into open 24-hour slots around existing tasks while prioritizing high-weightage chapters without skipping lower-weightage ones.
+- **Redesigned Visual Experience**: Crafted an atmospheric gradient hero banner in Analytics with balanced icon action tiles (**Scan Image**, **Import PDF**, **Paste Text**), plus a redesigned 3-step setup dialog featuring an animated progress stepper, drop-zone import cards, elevated configuration cards, priority-accented chapter rows, and structured timeline preview blocks.
 
 ---
 
@@ -322,7 +348,8 @@ Built on the stable **v7.5** baseline with updated **v7.7** version badge in Set
 - **UI Framework**: Jetpack Compose with Material Design 3 (M3)
 - **Programming Language**: Kotlin (100%)
 - **Architecture**: MVVM (Model-View-ViewModel) + Repository Pattern
-- **Local Persistence**: Jetpack Room Database (SQLite) v5
+- **Local Persistence**: Jetpack Room Database (SQLite) v18 (non-destructive migrations v1 → v18)
+- **On-Device OCR**: ML Kit Latin Text Recognition + Android `PdfRenderer` (100% offline)
 - **Background Processing**: Android Foreground Service (`TimerForegroundService`)
 - **State Management**: StateFlow & `collectAsStateWithLifecycle`
 - **Asynchronous Execution**: Kotlin Coroutines & Flow
@@ -336,7 +363,8 @@ Built on the stable **v7.5** baseline with updated **v7.7** version badge in Set
 
 ```
 ├── apk/
-│   ├── habit-tracker-v7.9.apk    # Latest v7.9 APK release
+│   ├── habit-tracker-v8.0.apk    # Latest v8.0 APK release
+│   ├── habit-tracker-v7.9.apk    # Historical v7.9 APK
 │   ├── habit-tracker-v7.8.apk    # Historical v7.8 APK
 │   ├── habit-tracker-v7.7.apk    # Historical v7.7 APK
 │   ├── habit-tracker-v7.6.apk    # Historical v7.6 APK

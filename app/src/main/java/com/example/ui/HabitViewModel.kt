@@ -291,8 +291,13 @@ class HabitViewModel(
     chapterButtonPreferences?.toggleButtonEnabled(buttonId)
   }
 
-  fun addCustomChapterButton(name: String, colorHex: Long, isCounter: Boolean) {
-    chapterButtonPreferences?.addCustomButton(name, colorHex, isCounter)
+  fun addCustomChapterButton(
+    name: String,
+    colorHex: Long,
+    isCounter: Boolean,
+    isToggleWithCounter: Boolean = false
+  ) {
+    chapterButtonPreferences?.addCustomButton(name, colorHex, isCounter, isToggleWithCounter)
   }
 
   fun removeChapterButton(buttonId: String) {
@@ -313,6 +318,20 @@ class HabitViewModel(
   fun updateChapterCustomCounter(chapter: NeetChapter, buttonId: String, delta: Int) {
     viewModelScope.launch {
       val updated = chapter.updateCustomCounter(buttonId, delta)
+      repository.updateNeetChapter(updated)
+    }
+  }
+
+  fun toggleChapterCustomToggleOnly(chapter: NeetChapter, buttonId: String) {
+    viewModelScope.launch {
+      val updated = chapter.toggleCustomToggleOnly(buttonId)
+      repository.updateNeetChapter(updated)
+    }
+  }
+
+  fun updateChapterCustomCountOnly(chapter: NeetChapter, buttonId: String, delta: Int) {
+    viewModelScope.launch {
+      val updated = chapter.updateCustomCountOnly(buttonId, delta)
       repository.updateNeetChapter(updated)
     }
   }
@@ -1272,18 +1291,28 @@ class HabitViewModel(
     }
   }
 
+  // Selected NEET historical weightage window (5 / 10 / 15 years)
+  private val _selectedWeightageWindow = MutableStateFlow(com.example.util.WeightageWindow.FIVE_YEAR)
+  val selectedWeightageWindow: StateFlow<com.example.util.WeightageWindow> = _selectedWeightageWindow.asStateFlow()
+
+  fun setWeightageWindow(window: com.example.util.WeightageWindow) {
+    _selectedWeightageWindow.value = window
+  }
+
   // Enhanced On-Device AI Preset Analysis Engine (100% offline, no cloud calls or chat history UI)
   val aiPresetQuestions: StateFlow<List<com.example.util.AiPresetQuestion>> = combine(
     allNeetChapters,
     allNeetScores,
     subjectTimeBreakdown,
-    yearDaysAnalytics
-  ) { chapters, scores, subjectTimes, days ->
+    yearDaysAnalytics,
+    _selectedWeightageWindow
+  ) { chapters, scores, subjectTimes, days, weightageWindow ->
     com.example.util.OnDeviceAiEngine.buildPresetQuestions(
       chapters = chapters,
       testScores = scores,
       subjectTimes = subjectTimes,
-      days = days
+      days = days,
+      weightageWindow = weightageWindow
     )
   }.flowOn(Dispatchers.Default).stateIn(
     scope = viewModelScope,
@@ -1292,7 +1321,8 @@ class HabitViewModel(
       chapters = emptyList(),
       testScores = emptyList(),
       subjectTimes = cachedSubjectBreakdown,
-      days = cachedYearDays
+      days = cachedYearDays,
+      weightageWindow = com.example.util.WeightageWindow.FIVE_YEAR
     )
   )
 
@@ -1300,6 +1330,7 @@ class HabitViewModel(
     questionId: String,
     onResult: (com.example.util.AiAnalysisReport) -> Unit
   ) {
+    val activeWindow = _selectedWeightageWindow.value
     viewModelScope.launch(Dispatchers.Default) {
       val report = com.example.util.OnDeviceAiEngine.generateAnalysisReport(
         questionId = questionId,
@@ -1307,7 +1338,8 @@ class HabitViewModel(
         testScores = allNeetScores.value,
         subjectTimes = subjectTimeBreakdown.value,
         days = yearDaysAnalytics.value,
-        taskAttributions = taskSubjectAttributions.value
+        taskAttributions = taskSubjectAttributions.value,
+        weightageWindow = activeWindow
       )
       kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
         onResult(report)
@@ -1614,6 +1646,63 @@ class HabitViewModel(
 
   fun stopActiveTimer() {
     com.example.util.TimerManager.stopTimer()
+  }
+
+  fun updateTaskSchedule(taskId: Long, startMinutes: Int?, durationMinutes: Int? = null) {
+    viewModelScope.launch(Dispatchers.IO) {
+      val existing = repository.allTasks.first().find { it.id == taskId } ?: return@launch
+      val clampedStart = startMinutes?.coerceIn(0, 1439)
+      val clampedDuration = durationMinutes?.coerceIn(5, 720) ?: existing.targetTimeMinutes
+      repository.updateTask(
+        existing.copy(
+          scheduledStartMinutes = clampedStart,
+          targetTimeMinutes = clampedDuration
+        )
+      )
+    }
+  }
+
+  fun applyGeneratedPrepPlan(plan: com.example.util.GeneratedPrepPlan) {
+    viewModelScope.launch(Dispatchers.IO) {
+      val subtasks = plan.blocks.map { block ->
+        com.example.data.model.PlanSubtask(
+          title = "${com.example.util.TestPrepScheduleGenerator.formatMinutesShort(block.startMinutes)} • ${block.title}",
+          isCompleted = false,
+          targetDate = block.date,
+          assignedDates = block.date
+        )
+      }
+      val event = com.example.data.model.PlanEvent(
+        title = plan.testName,
+        startDate = plan.startDate,
+        endDate = plan.testDate,
+        taskTitle = plan.testName,
+        taskTargetMinutes = 0,
+        notes = "Generated offline (${plan.window.label}) • ${plan.coveredSyllabusChapters}/${plan.totalSyllabusChapters} chapters covered • ${plan.highPriorityCount} high-priority blocks",
+        subtasksJson = com.example.data.model.PlanEvent.serializeSubtasks(subtasks)
+      )
+      val eventId = repository.insertPlanEvent(event)
+
+      // Insert every generated study block as a scheduled HabitTask placed on the 24h timeline
+      plan.blocks.forEach { block ->
+        val priorityTag = when (block.priority) {
+          com.example.util.WeightagePriority.HIGH -> "[High Priority]"
+          com.example.util.WeightagePriority.MEDIUM -> "[Medium Priority]"
+          com.example.util.WeightagePriority.LOW -> "[Coverage]"
+        }
+        repository.insertTaskEntity(
+          HabitTask(
+            name = block.title,
+            targetDate = block.date,
+            targetTimeMinutes = block.durationMinutes,
+            scheduledStartMinutes = block.startMinutes,
+            eventId = eventId,
+            noteText = "${plan.testName} • $priorityTag • ${block.subject} • ${block.reason}",
+            isStarred = block.priority == com.example.util.WeightagePriority.HIGH
+          )
+        )
+      }
+    }
   }
 
   private fun flushActiveTimer() {

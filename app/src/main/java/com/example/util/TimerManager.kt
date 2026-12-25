@@ -27,7 +27,7 @@ data class ActiveTimerState(
 object TimerManager {
   private var appContext: Context? = null
   private var repo: HabitRepository? = null
-  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
   private val _timerState = MutableStateFlow(ActiveTimerState())
   val activeTimerState: StateFlow<ActiveTimerState> = _timerState.asStateFlow()
@@ -38,6 +38,9 @@ object TimerManager {
 
   private var tickerJob: Job? = null
 
+  @Volatile
+  private var stateSeq: Long = 0L
+
   private const val PREFS_NAME = "timer_persistence_prefs"
   private const val KEY_TASK_ID = "key_task_id"
   private const val KEY_TASK_NAME = "key_task_name"
@@ -46,9 +49,61 @@ object TimerManager {
   private const val KEY_START_EPOCH = "key_start_epoch"
   private const val KEY_ACCUMULATED_SECS = "key_accumulated_secs"
   private const val KEY_PAUSED_NOTIF_DISMISSED = "key_paused_notif_dismissed"
+  private const val KEY_STATE_SEQ = "key_state_seq"
 
   @Volatile
   private var initialized = false
+
+  fun currentSequence(): Long = stateSeq
+
+  fun isPausedNotificationDismissed(context: Context): Boolean {
+    return try {
+      context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .getBoolean(KEY_PAUSED_NOTIF_DISMISSED, false)
+    } catch (_: Exception) {
+      false
+    }
+  }
+
+  /**
+   * Computes exact elapsed seconds using wall-clock time whenever the timer is running,
+   * so pause/stop actions never save or display a stale tick value.
+   */
+  fun computeLiveElapsedSeconds(state: ActiveTimerState, nowMs: Long = System.currentTimeMillis()): Long {
+    return if (state.isRunning && state.startEpochMs > 0L) {
+      ((nowMs - state.startEpochMs) / 1000L).coerceAtLeast(state.elapsedSeconds).coerceAtLeast(0L)
+    } else {
+      state.elapsedSeconds.coerceAtLeast(0L)
+    }
+  }
+
+  fun readPersistedState(context: Context): ActiveTimerState {
+    return try {
+      val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      val taskId = prefs.getLong(KEY_TASK_ID, -1L)
+      if (taskId == -1L) return ActiveTimerState()
+      val taskName = prefs.getString(KEY_TASK_NAME, "Study Task") ?: "Study Task"
+      val date = prefs.getString(KEY_DATE, DateUtils.today()) ?: DateUtils.today()
+      val isRunning = prefs.getBoolean(KEY_IS_RUNNING, false)
+      val startEpoch = prefs.getLong(KEY_START_EPOCH, 0L)
+      val accumulated = prefs.getLong(KEY_ACCUMULATED_SECS, 0L).coerceAtLeast(0L)
+      val elapsed = if (isRunning && startEpoch > 0L) {
+        ((System.currentTimeMillis() - startEpoch) / 1000L).coerceAtLeast(accumulated)
+      } else {
+        accumulated
+      }
+      ActiveTimerState(
+        taskId = taskId,
+        taskName = taskName,
+        date = date,
+        isRunning = isRunning,
+        elapsedSeconds = elapsed,
+        startEpochMs = if (isRunning) startEpoch else 0L
+      )
+    } catch (_: Exception) {
+      ActiveTimerState()
+    }
+  }
 
   fun ensureInitialized(context: Context, repository: HabitRepository? = null) {
     if (!initialized || appContext == null) {
@@ -58,6 +113,7 @@ object TimerManager {
     }
   }
 
+  @Synchronized
   fun init(context: Context, repository: HabitRepository? = null) {
     val alreadyInitialized = initialized && appContext != null
     appContext = context.applicationContext
@@ -69,19 +125,19 @@ object TimerManager {
     initialized = true
     if (alreadyInitialized) return
 
-    // Robustly restore active timer state to prevent any time loss upon app restart or process kill
     try {
       val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      stateSeq = prefs.getLong(KEY_STATE_SEQ, 0L)
       val taskId = prefs.getLong(KEY_TASK_ID, -1L)
       if (taskId != -1L) {
         val taskName = prefs.getString(KEY_TASK_NAME, "Study Task") ?: "Study Task"
         val date = prefs.getString(KEY_DATE, DateUtils.today()) ?: DateUtils.today()
         val isRunning = prefs.getBoolean(KEY_IS_RUNNING, false)
-        val startEpoch = prefs.getLong(KEY_START_EPOCH, System.currentTimeMillis())
-        val accumulated = prefs.getLong(KEY_ACCUMULATED_SECS, 0L)
+        val startEpoch = prefs.getLong(KEY_START_EPOCH, 0L)
+        val accumulated = prefs.getLong(KEY_ACCUMULATED_SECS, 0L).coerceAtLeast(0L)
         val pausedDismissed = prefs.getBoolean(KEY_PAUSED_NOTIF_DISMISSED, false)
 
-        if (isRunning) {
+        if (isRunning && startEpoch > 0L) {
           val now = System.currentTimeMillis()
           val calculatedSeconds = ((now - startEpoch) / 1000L).coerceAtLeast(accumulated)
 
@@ -96,26 +152,28 @@ object TimerManager {
           runningTaskId.value = taskId
           isTimerRunning.value = true
 
-          startTickerLoop(taskId, taskName, date, startEpoch)
-          TimerForegroundService.start(context, taskName, startEpoch, calculatedSeconds, isPaused = false)
+          val seq = stateSeq
+          startTickerLoop(taskId, taskName, date, startEpoch, seq)
+          TimerForegroundService.start(context, taskName, startEpoch, calculatedSeconds, isPaused = false, stateSeq = seq)
         } else {
-          // Restored in paused state - do NOT run background foreground service
+          // Restored in paused state - keep foreground service stopped
           _timerState.value = ActiveTimerState(
             taskId = taskId,
             taskName = taskName,
             date = date,
             isRunning = false,
             elapsedSeconds = accumulated,
-            startEpochMs = startEpoch
+            startEpochMs = 0L
           )
-          runningTaskId.value = taskId
+          runningTaskId.value = null
           isTimerRunning.value = false
 
-          // Keep paused notification visible unless user explicitly dismissed it
           if (!pausedDismissed) {
             TimerForegroundService.updateNotificationDirect(context, taskName, 0L, accumulated, isPaused = true)
           }
         }
+      } else {
+        TimerForegroundService.stop(context)
       }
     } catch (_: Exception) {}
   }
@@ -125,39 +183,39 @@ object TimerManager {
       context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         .edit()
         .putBoolean(KEY_PAUSED_NOTIF_DISMISSED, true)
-        .apply()
+        .commit()
     } catch (_: Exception) {}
   }
 
   fun refreshNotification() {
     val ctx = appContext ?: return
     val current = _timerState.value
-    if (current.taskId == null) return
+    if (current.taskId == null) {
+      TimerForegroundService.stop(ctx)
+      return
+    }
     if (current.isRunning) {
+      val liveElapsed = computeLiveElapsedSeconds(current)
       val baseStart = if (current.startEpochMs > 0L) {
         current.startEpochMs
       } else {
-        System.currentTimeMillis() - (current.elapsedSeconds * 1000L)
+        System.currentTimeMillis() - (liveElapsed * 1000L)
       }
       TimerForegroundService.updateNotificationDirect(
         context = ctx,
         taskName = current.taskName.ifBlank { "Study Task" },
         baseStartEpoch = baseStart,
-        elapsedSeconds = current.elapsedSeconds,
+        elapsedSeconds = liveElapsed,
         isPaused = false
       )
-    } else {
-      val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-      val pausedDismissed = prefs.getBoolean(KEY_PAUSED_NOTIF_DISMISSED, false)
-      if (!pausedDismissed) {
-        TimerForegroundService.updateNotificationDirect(
-          context = ctx,
-          taskName = current.taskName.ifBlank { "Study Task" },
-          baseStartEpoch = 0L,
-          elapsedSeconds = current.elapsedSeconds,
-          isPaused = true
-        )
-      }
+    } else if (!isPausedNotificationDismissed(ctx)) {
+      TimerForegroundService.updateNotificationDirect(
+        context = ctx,
+        taskName = current.taskName.ifBlank { "Study Task" },
+        baseStartEpoch = 0L,
+        elapsedSeconds = current.elapsedSeconds,
+        isPaused = true
+      )
     }
   }
 
@@ -168,26 +226,34 @@ object TimerManager {
     isRunning: Boolean,
     startEpochMs: Long,
     elapsedSeconds: Long,
-    resetDismissedFlag: Boolean = false
+    seq: Long,
+    resetDismissedFlag: Boolean = false,
+    sync: Boolean = false
   ) {
     try {
       appContext?.let { ctx ->
         val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().apply {
+        val editor = prefs.edit().apply {
           if (taskId != null) {
             putLong(KEY_TASK_ID, taskId)
             putString(KEY_TASK_NAME, taskName)
             putString(KEY_DATE, date)
             putBoolean(KEY_IS_RUNNING, isRunning)
-            putLong(KEY_START_EPOCH, startEpochMs)
-            putLong(KEY_ACCUMULATED_SECS, elapsedSeconds)
+            putLong(KEY_START_EPOCH, if (isRunning) startEpochMs else 0L)
+            putLong(KEY_ACCUMULATED_SECS, elapsedSeconds.coerceAtLeast(0L))
+            putLong(KEY_STATE_SEQ, seq)
             if (resetDismissedFlag) {
               putBoolean(KEY_PAUSED_NOTIF_DISMISSED, false)
             }
           } else {
             clear()
+            putLong(KEY_STATE_SEQ, seq)
           }
-          apply()
+        }
+        if (sync) {
+          editor.commit()
+        } else {
+          editor.apply()
         }
         com.example.widget.TasksAppWidgetProvider.notifyDataChanged(ctx)
       }
@@ -207,12 +273,11 @@ object TimerManager {
   fun getEffectiveTaskSeconds(taskId: Long, date: String, dbSeconds: Long): Long {
     val current = _timerState.value
     return if (current.taskId == taskId && current.date == date) {
-      current.elapsedSeconds
+      computeLiveElapsedSeconds(current)
     } else {
       dbSeconds
     }
   }
-
 
   private fun playFeedbackSound() {
     try {
@@ -224,97 +289,142 @@ object TimerManager {
     } catch (_: Exception) {}
   }
 
+  @Synchronized
   fun startTimer(taskId: Long, taskName: String, date: String, initialSeconds: Long = 0L) {
     val current = _timerState.value
-    if (current.isRunning && current.taskId != taskId) {
+    if (current.taskId != null && (current.taskId != taskId || current.date != date)) {
       flushTimer()
     }
 
+    val seq = ++stateSeq
+    tickerJob?.cancel()
+    tickerJob = null
+
+    val safeInitial = initialSeconds.coerceAtLeast(0L)
     val now = System.currentTimeMillis()
-    val baseStartEpoch = now - (initialSeconds * 1000L)
+    val baseStartEpoch = now - (safeInitial * 1000L)
 
     _timerState.value = ActiveTimerState(
       taskId = taskId,
       taskName = taskName,
       date = date,
       isRunning = true,
-      elapsedSeconds = initialSeconds,
+      elapsedSeconds = safeInitial,
       startEpochMs = baseStartEpoch
     )
     runningTaskId.value = taskId
     isTimerRunning.value = true
 
-    persistState(taskId, taskName, date, true, baseStartEpoch, initialSeconds, resetDismissedFlag = true)
+    persistState(
+      taskId = taskId,
+      taskName = taskName,
+      date = date,
+      isRunning = true,
+      startEpochMs = baseStartEpoch,
+      elapsedSeconds = safeInitial,
+      seq = seq,
+      resetDismissedFlag = true,
+      sync = true
+    )
 
     appContext?.let { ctx ->
-      TimerForegroundService.start(ctx, taskName, baseStartEpoch, initialSeconds, isPaused = false)
+      TimerForegroundService.start(ctx, taskName, baseStartEpoch, safeInitial, isPaused = false, stateSeq = seq)
     }
 
     playFeedbackSound()
-    startTickerLoop(taskId, taskName, date, baseStartEpoch)
+    startTickerLoop(taskId, taskName, date, baseStartEpoch, seq)
   }
 
+  @Synchronized
   fun resumeTimer(triggerServiceStart: Boolean = true) {
     var current = _timerState.value
-    // If in-memory state was cleared, recover from prefs
     if (current.taskId == null) {
       appContext?.let { ctx ->
-        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val tid = prefs.getLong(KEY_TASK_ID, -1L)
-        if (tid != -1L) {
-          val tName = prefs.getString(KEY_TASK_NAME, "Study Task") ?: "Study Task"
-          val dt = prefs.getString(KEY_DATE, DateUtils.today()) ?: DateUtils.today()
-          val acc = prefs.getLong(KEY_ACCUMULATED_SECS, 0L)
-          current = ActiveTimerState(taskId = tid, taskName = tName, date = dt, elapsedSeconds = acc)
-        }
+        current = readPersistedState(ctx)
       }
     }
 
     val taskId = current.taskId ?: return
     val taskName = current.taskName
     val date = current.date
-    val accumulated = current.elapsedSeconds
+    val accumulated = computeLiveElapsedSeconds(current)
+
+    val seq = ++stateSeq
+    tickerJob?.cancel()
+    tickerJob = null
 
     val now = System.currentTimeMillis()
     val baseStartEpoch = now - (accumulated * 1000L)
 
-    _timerState.value = current.copy(
+    _timerState.value = ActiveTimerState(
+      taskId = taskId,
+      taskName = taskName,
+      date = date,
       isRunning = true,
+      elapsedSeconds = accumulated,
       startEpochMs = baseStartEpoch
     )
     runningTaskId.value = taskId
     isTimerRunning.value = true
 
-    persistState(taskId, taskName, date, true, baseStartEpoch, accumulated, resetDismissedFlag = true)
+    persistState(
+      taskId = taskId,
+      taskName = taskName,
+      date = date,
+      isRunning = true,
+      startEpochMs = baseStartEpoch,
+      elapsedSeconds = accumulated,
+      seq = seq,
+      resetDismissedFlag = true,
+      sync = true
+    )
 
     if (triggerServiceStart) {
       appContext?.let { ctx ->
-        TimerForegroundService.start(ctx, taskName, baseStartEpoch, accumulated, isPaused = false)
+        TimerForegroundService.start(ctx, taskName, baseStartEpoch, accumulated, isPaused = false, stateSeq = seq)
       }
     }
 
     playFeedbackSound()
-    startTickerLoop(taskId, taskName, date, baseStartEpoch)
+    startTickerLoop(taskId, taskName, date, baseStartEpoch, seq)
   }
 
-  private fun startTickerLoop(taskId: Long, taskName: String, date: String, baseStartEpoch: Long) {
+  private fun startTickerLoop(
+    taskId: Long,
+    taskName: String,
+    date: String,
+    baseStartEpoch: Long,
+    seq: Long
+  ) {
     tickerJob?.cancel()
     tickerJob = scope.launch(Dispatchers.Default) {
       var lastSavedSecs = _timerState.value.elapsedSeconds
-      while (isActive && _timerState.value.isRunning) {
+      while (isActive && stateSeq == seq && _timerState.value.isRunning) {
         delay(1000L)
+        if (!isActive || stateSeq != seq || !_timerState.value.isRunning) break
         val now = System.currentTimeMillis()
         val calculatedSeconds = ((now - baseStartEpoch) / 1000L).coerceAtLeast(0L)
 
-        _timerState.value = _timerState.value.copy(elapsedSeconds = calculatedSeconds)
-
-        // Persist accumulated seconds continuously to SharedPreferences every 5 seconds so time is NEVER lost
-        if (calculatedSeconds % 5 == 0L) {
-          persistState(taskId, taskName, date, true, baseStartEpoch, calculatedSeconds)
+        if (stateSeq == seq && _timerState.value.isRunning && _timerState.value.taskId == taskId) {
+          _timerState.value = _timerState.value.copy(elapsedSeconds = calculatedSeconds)
+        } else {
+          break
         }
 
-        // Persist to Room database frequently
-        if (calculatedSeconds - lastSavedSecs >= 5L) {
+        if (calculatedSeconds % 5L == 0L && stateSeq == seq) {
+          persistState(
+            taskId = taskId,
+            taskName = taskName,
+            date = date,
+            isRunning = true,
+            startEpochMs = baseStartEpoch,
+            elapsedSeconds = calculatedSeconds,
+            seq = seq,
+            sync = false
+          )
+        }
+
+        if (calculatedSeconds - lastSavedSecs >= 5L && stateSeq == seq) {
           lastSavedSecs = calculatedSeconds
           repo?.setTimeSpent(taskId, date, calculatedSeconds)
         }
@@ -322,42 +432,63 @@ object TimerManager {
     }
   }
 
+  @Synchronized
   fun pauseTimer(updateNotification: Boolean = true) {
-    flushTimer()
     var current = _timerState.value
     if (current.taskId == null) {
       appContext?.let { ctx ->
-        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val tid = prefs.getLong(KEY_TASK_ID, -1L)
-        if (tid != -1L) {
-          val tName = prefs.getString(KEY_TASK_NAME, "Study Task") ?: "Study Task"
-          val dt = prefs.getString(KEY_DATE, DateUtils.today()) ?: DateUtils.today()
-          val acc = prefs.getLong(KEY_ACCUMULATED_SECS, 0L)
-          current = ActiveTimerState(taskId = tid, taskName = tName, date = dt, elapsedSeconds = acc)
-        }
+        current = readPersistedState(ctx)
       }
     }
 
+    val seq = ++stateSeq
+    tickerJob?.cancel()
+    tickerJob = null
+
     val taskId = current.taskId
+    if (taskId == null) {
+      _timerState.value = ActiveTimerState()
+      runningTaskId.value = null
+      isTimerRunning.value = false
+      persistState(null, "", "", false, 0L, 0L, seq = seq, sync = true)
+      appContext?.let { ctx -> TimerForegroundService.stop(ctx) }
+      return
+    }
+
     val taskName = current.taskName
     val date = current.date
-    val accumulated = current.elapsedSeconds
+    val exactElapsed = computeLiveElapsedSeconds(current)
 
-    tickerJob?.cancel()
-    _timerState.value = current.copy(isRunning = false)
+    _timerState.value = ActiveTimerState(
+      taskId = taskId,
+      taskName = taskName,
+      date = date,
+      isRunning = false,
+      elapsedSeconds = exactElapsed,
+      startEpochMs = 0L
+    )
+    runningTaskId.value = null
     isTimerRunning.value = false
 
-    // Retain taskId and accumulated time in SharedPreferences with isRunning = false!
-    if (taskId != null) {
-      persistState(taskId, taskName, date, false, 0L, accumulated, resetDismissedFlag = true)
-      scope.launch(Dispatchers.IO) {
-        repo?.setTimeSpent(taskId, date, accumulated)
-      }
+    persistState(
+      taskId = taskId,
+      taskName = taskName,
+      date = date,
+      isRunning = false,
+      startEpochMs = 0L,
+      elapsedSeconds = exactElapsed,
+      seq = seq,
+      resetDismissedFlag = true,
+      sync = true
+    )
+
+    scope.launch(Dispatchers.IO) {
+      repo?.setTimeSpent(taskId, date, exactElapsed)
     }
 
     if (updateNotification) {
       appContext?.let { ctx ->
-        TimerForegroundService.showPausedNotification(ctx, taskName.ifBlank { "Study Task" }, accumulated)
+        TimerForegroundService.showPausedNotification(ctx, taskName.ifBlank { "Study Task" }, exactElapsed)
       }
     }
     playFeedbackSound()
@@ -365,34 +496,43 @@ object TimerManager {
 
   fun toggleTimer(taskId: Long, taskName: String = "", date: String = DateUtils.today(), initialSeconds: Long = 0L) {
     val current = _timerState.value
-    if (current.taskId == taskId && current.isRunning) {
+    if (current.taskId == taskId && current.date == date && current.isRunning) {
       pauseTimer()
-    } else if (current.taskId == taskId && !current.isRunning) {
+    } else if (current.taskId == taskId && current.date == date && !current.isRunning) {
       resumeTimer()
     } else {
       startTimer(taskId, taskName.ifBlank { "Study Task" }, date, initialSeconds)
     }
   }
 
+  @Synchronized
   fun stopTimer() {
-    flushTimer()
-    val current = _timerState.value
+    var current = _timerState.value
+    if (current.taskId == null) {
+      appContext?.let { ctx ->
+        current = readPersistedState(ctx)
+      }
+    }
+
+    val seq = ++stateSeq
+    tickerJob?.cancel()
+    tickerJob = null
+
     val taskId = current.taskId
     val date = current.date
-    val accumulated = current.elapsedSeconds
+    val exactElapsed = computeLiveElapsedSeconds(current)
 
-    tickerJob?.cancel()
     _timerState.value = ActiveTimerState()
     runningTaskId.value = null
     isTimerRunning.value = false
 
     if (taskId != null && date.isNotBlank()) {
       scope.launch(Dispatchers.IO) {
-        repo?.setTimeSpent(taskId, date, accumulated)
+        repo?.setTimeSpent(taskId, date, exactElapsed)
       }
     }
 
-    persistState(null, "", "", false, 0L, 0L)
+    persistState(null, "", "", false, 0L, 0L, seq = seq, sync = true)
 
     appContext?.let { ctx ->
       TimerForegroundService.stop(ctx)
@@ -407,7 +547,7 @@ object TimerManager {
     if (current.taskId != null && current.date.isNotBlank()) {
       val tid = current.taskId
       val dt = current.date
-      val secs = current.elapsedSeconds
+      val secs = computeLiveElapsedSeconds(current)
       scope.launch(Dispatchers.IO) {
         repo?.setTimeSpent(tid, dt, secs)
       }
