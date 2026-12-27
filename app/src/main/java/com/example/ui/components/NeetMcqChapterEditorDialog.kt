@@ -17,12 +17,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,13 +37,13 @@ import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -53,8 +55,6 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import com.example.ui.theme.RatingBestGreen
-import com.example.ui.theme.RatingWorstBlack
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -77,6 +77,8 @@ import coil.compose.AsyncImage
 import com.example.data.model.McqQuestion
 import com.example.data.model.McqStatus
 import com.example.data.model.NeetChapter
+import com.example.ui.theme.RatingBestGreen
+import com.example.ui.theme.RatingWorstBlack
 import com.example.util.McqDiagramStorage
 import java.io.File
 
@@ -87,6 +89,180 @@ private enum class ChapterFilter(val label: String) {
   CORRECT("Correct"),
   BOOKMARKED("Bookmarked"),
   UNMAPPED("Unmapped")
+}
+
+/**
+ * Shared searchable chapter picker dialog reused by Chapter Editor (Move / Move All / Edit)
+ * and Import Review (Manual Segregation / Change All / Per-question chapter change).
+ */
+@Composable
+fun SearchableChapterPickerDialog(
+  title: String,
+  chapters: List<NeetChapter>,
+  selectedChapterId: Long? = null,
+  onSelect: (NeetChapter) -> Unit,
+  onDismiss: () -> Unit
+) {
+  var query by remember { mutableStateOf("") }
+  var subjectFilter by remember { mutableStateOf("All") }
+
+  val subjects = remember(chapters) {
+    listOf("All") + chapters.map { it.subject }.distinct()
+  }
+
+  val filtered = remember(chapters, query, subjectFilter) {
+    val q = query.trim().lowercase()
+    chapters.filter { ch ->
+      (subjectFilter == "All" || ch.subject.equals(subjectFilter, ignoreCase = true)) &&
+        (q.isEmpty() || ch.name.lowercase().contains(q) || ch.subject.lowercase().contains(q))
+    }
+  }
+
+  Dialog(
+    onDismissRequest = onDismiss,
+    properties = DialogProperties(usePlatformDefaultWidth = false)
+  ) {
+    Surface(
+      shape = RoundedCornerShape(20.dp),
+      color = MaterialTheme.colorScheme.surface,
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+      modifier = Modifier
+        .fillMaxWidth(0.94f)
+        .heightIn(max = 580.dp)
+        .padding(vertical = 16.dp)
+    ) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            modifier = Modifier.weight(1f)
+          )
+          IconButton(onClick = onDismiss, modifier = Modifier.testTag("chapter_picker_close_btn")) {
+            Icon(Icons.Default.Close, contentDescription = "Close chapter picker")
+          }
+        }
+
+        OutlinedTextField(
+          value = query,
+          onValueChange = { query = it },
+          placeholder = { Text("Search chapter (e.g. Cell, Genetics...)") },
+          leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+          singleLine = true,
+          shape = RoundedCornerShape(12.dp),
+          colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = MaterialTheme.colorScheme.primary,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+            focusedContainerColor = Color.Transparent,
+            unfocusedContainerColor = Color.Transparent
+          ),
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("chapter_picker_search_input")
+        )
+
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+          horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+          subjects.forEach { subj ->
+            FilterChip(
+              selected = subjectFilter == subj,
+              onClick = { subjectFilter = subj },
+              label = { Text(subj, fontSize = 11.5.sp) },
+              shape = RoundedCornerShape(8.dp),
+              colors = FilterChipDefaults.filterChipColors(
+                containerColor = Color.Transparent,
+                selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                selectedLabelColor = MaterialTheme.colorScheme.primary
+              ),
+              border = FilterChipDefaults.filterChipBorder(
+                borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+              )
+            )
+          }
+        }
+
+        LazyColumn(
+          modifier = Modifier
+            .fillMaxWidth()
+            .weight(1f, fill = false),
+          verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+          items(filtered, key = { it.id }) { ch ->
+            val isSelected = selectedChapterId != null && ch.id == selectedChapterId
+            Surface(
+              shape = RoundedCornerShape(12.dp),
+              color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent,
+              border = BorderStroke(
+                1.dp,
+                if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
+              ),
+              modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable { onSelect(ch) }
+            ) {
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = ch.name,
+                    fontSize = 13.5.sp,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                  )
+                  Text(
+                    text = ch.subject,
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                  )
+                }
+                if (isSelected) {
+                  Text(
+                    text = "Current",
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                  )
+                }
+              }
+            }
+          }
+          if (filtered.isEmpty()) {
+            item {
+              Text(
+                text = "No chapters match \"$query\".",
+                fontSize = 12.5.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 18.dp)
+              )
+            }
+          }
+        }
+      }
+    }
+  }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -104,6 +280,9 @@ fun NeetMcqChapterEditorDialog(
   var editingQuestion by remember { mutableStateOf<McqQuestion?>(null) }
   var showAddManual by remember { mutableStateOf(false) }
   var diagramZoomPath by remember { mutableStateOf<String?>(null) }
+  var moveTargetQuestion by remember { mutableStateOf<McqQuestion?>(null) }
+  var showMoveAllPicker by remember { mutableStateOf(false) }
+  var statusMessage by remember { mutableStateOf<String?>(null) }
 
   var pendingDiagramQuestion by remember { mutableStateOf<McqQuestion?>(null) }
   var cropSourcePath by remember { mutableStateOf<String?>(null) }
@@ -121,11 +300,74 @@ fun NeetMcqChapterEditorDialog(
     }
   }
 
+  val filtered = remember(chapterQuestions, filter) {
+    when (filter) {
+      ChapterFilter.ALL -> chapterQuestions
+      ChapterFilter.WRONG -> chapterQuestions.filter { it.isWrong() }
+      ChapterFilter.SKIPPED -> chapterQuestions.filter { it.isSkipped() }
+      ChapterFilter.CORRECT -> chapterQuestions.filter { it.isCorrect() }
+      ChapterFilter.BOOKMARKED -> chapterQuestions.filter { it.isBookmarked }
+      ChapterFilter.UNMAPPED -> chapterQuestions.filter { it.isUnmapped() }
+    }
+  }
+
+  moveTargetQuestion?.let { q ->
+    SearchableChapterPickerDialog(
+      title = "Move Question to Chapter",
+      chapters = allChapters,
+      selectedChapterId = q.chapterId,
+      onSelect = { target ->
+        if (target.id != q.chapterId) {
+          onSaveQuestion(
+            q.copy(
+              chapterId = target.id,
+              chapterName = target.name,
+              subject = target.subject
+            )
+          )
+          statusMessage = "Moved question (with answer & diagram) to ${target.name}."
+        }
+        moveTargetQuestion = null
+      },
+      onDismiss = { moveTargetQuestion = null }
+    )
+  }
+
+  if (showMoveAllPicker) {
+    val label = if (filter == ChapterFilter.ALL) "all ${filtered.size}" else "${filtered.size} ${filter.label.lowercase()}"
+    SearchableChapterPickerDialog(
+      title = "Move $label question(s)",
+      chapters = allChapters,
+      selectedChapterId = chapter.id,
+      onSelect = { target ->
+        if (target.id != chapter.id) {
+          val movingCount = filtered.size
+          filtered.forEach { q ->
+            onSaveQuestion(
+              q.copy(
+                chapterId = target.id,
+                chapterName = target.name,
+                subject = target.subject
+              )
+            )
+          }
+          statusMessage = "Moved $movingCount question(s) (with answers & diagrams) to ${target.name}."
+        }
+        showMoveAllPicker = false
+      },
+      onDismiss = { showMoveAllPicker = false }
+    )
+  }
+
   cropTargetQuestion?.let { q ->
     val src = cropSourcePath
     if (!src.isNullOrBlank()) {
       NeetDiagramCropDialog(
         sourceImagePath = src,
+        initialLeft = 0.04f,
+        initialTop = 0.04f,
+        initialRight = 0.96f,
+        initialBottom = 0.96f,
         onCropped = { croppedPath ->
           McqDiagramStorage.deleteFileQuietly(q.diagramPath)
           onSaveQuestion(q.copy(diagramPath = croppedPath))
@@ -150,6 +392,9 @@ fun NeetMcqChapterEditorDialog(
       chapters = allChapters,
       onSave = { updated ->
         onSaveQuestion(updated)
+        if (updated.chapterId != q.chapterId) {
+          statusMessage = "Moved question to ${updated.chapterName}."
+        }
         editingQuestion = null
       },
       onDismiss = { editingQuestion = null }
@@ -176,17 +421,6 @@ fun NeetMcqChapterEditorDialog(
       },
       onDismiss = { showAddManual = false }
     )
-  }
-
-  val filtered = remember(chapterQuestions, filter) {
-    when (filter) {
-      ChapterFilter.ALL -> chapterQuestions
-      ChapterFilter.WRONG -> chapterQuestions.filter { it.isWrong() }
-      ChapterFilter.SKIPPED -> chapterQuestions.filter { it.isSkipped() }
-      ChapterFilter.CORRECT -> chapterQuestions.filter { it.isCorrect() }
-      ChapterFilter.BOOKMARKED -> chapterQuestions.filter { it.isBookmarked }
-      ChapterFilter.UNMAPPED -> chapterQuestions.filter { it.isUnmapped() }
-    }
   }
 
   Dialog(
@@ -221,11 +455,55 @@ fun NeetMcqChapterEditorDialog(
               color = MaterialTheme.colorScheme.onSurfaceVariant
             )
           }
+          if (filtered.isNotEmpty()) {
+            IconButton(
+              onClick = { showMoveAllPicker = true },
+              modifier = Modifier.testTag("chapter_move_all_btn")
+            ) {
+              Icon(
+                Icons.Default.DriveFileMove,
+                contentDescription = "Move all questions to another chapter",
+                tint = MaterialTheme.colorScheme.primary
+              )
+            }
+          }
           IconButton(onClick = { showAddManual = true }, modifier = Modifier.testTag("chapter_add_mcq_btn")) {
             Icon(Icons.Default.Add, contentDescription = "Add manual question")
           }
           IconButton(onClick = onDismiss, modifier = Modifier.testTag("chapter_editor_close_btn")) {
             Icon(Icons.Default.Close, contentDescription = "Close chapter manager")
+          }
+        }
+
+        statusMessage?.let { msg ->
+          Surface(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 14.dp, vertical = 4.dp),
+            shape = RoundedCornerShape(10.dp),
+            color = RatingBestGreen.copy(alpha = 0.14f),
+            border = BorderStroke(1.dp, RatingBestGreen.copy(alpha = 0.4f))
+          ) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Text(
+                text = msg,
+                fontSize = 12.sp,
+                color = RatingBestGreen,
+                modifier = Modifier.weight(1f)
+              )
+              IconButton(
+                onClick = { statusMessage = null },
+                modifier = Modifier.size(48.dp)
+              ) {
+                Icon(Icons.Default.Close, contentDescription = "Dismiss message", tint = RatingBestGreen, modifier = Modifier.size(16.dp))
+              }
+            }
           }
         }
 
@@ -339,6 +617,16 @@ fun NeetMcqChapterEditorDialog(
                       }
                     }
                     Row {
+                      IconButton(
+                        onClick = { moveTargetQuestion = q },
+                        modifier = Modifier.testTag("chapter_move_q_btn_${q.id}")
+                      ) {
+                        Icon(
+                          Icons.Default.DriveFileMove,
+                          contentDescription = "Move question to another chapter",
+                          tint = MaterialTheme.colorScheme.primary
+                        )
+                      }
                       IconButton(onClick = { onSaveQuestion(q.copy(isBookmarked = !q.isBookmarked)) }) {
                         Icon(
                           if (q.isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
@@ -365,18 +653,18 @@ fun NeetMcqChapterEditorDialog(
                   if (!q.diagramPath.isNullOrBlank()) {
                     AsyncImage(
                       model = File(q.diagramPath),
-                      contentDescription = "Question diagram",
+                      contentDescription = "Question diagram or table",
                       contentScale = ContentScale.Fit,
                       modifier = Modifier
                         .fillMaxWidth()
-                        .height(140.dp)
+                        .heightIn(min = 70.dp, max = 210.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color.White)
                         .clickable { diagramZoomPath = q.diagramPath }
                     )
                   }
 
-                  Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                  FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = {
                       pendingDiagramQuestion = q
                       imagePicker.launch(
@@ -384,7 +672,7 @@ fun NeetMcqChapterEditorDialog(
                       )
                     }) {
                       Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
-                      Text(if (q.diagramPath != null) " Replace Diagram" else " Add Diagram", fontSize = 12.sp)
+                      Text(if (q.diagramPath != null) " Replace" else " Add Diagram", fontSize = 12.sp)
                     }
                     if (!q.diagramPath.isNullOrBlank()) {
                       TextButton(onClick = {
@@ -400,6 +688,10 @@ fun NeetMcqChapterEditorDialog(
                       }) {
                         Text("Remove", fontSize = 12.sp, color = Color(0xFFEF4444))
                       }
+                    }
+                    TextButton(onClick = { moveTargetQuestion = q }) {
+                      Icon(Icons.Default.DriveFileMove, contentDescription = null, modifier = Modifier.size(16.dp))
+                      Text(" Move Chapter", fontSize = 12.sp)
                     }
                   }
 
@@ -462,7 +754,22 @@ private fun EditSingleMcqDialog(
   var chapterId by remember { mutableStateOf(initial.chapterId) }
   var chapterName by remember { mutableStateOf(initial.chapterName) }
   var subject by remember { mutableStateOf(initial.subject) }
-  var showChMenu by remember { mutableStateOf(false) }
+  var showChPicker by remember { mutableStateOf(false) }
+
+  if (showChPicker) {
+    SearchableChapterPickerDialog(
+      title = "Select Chapter",
+      chapters = chapters,
+      selectedChapterId = chapterId,
+      onSelect = { ch ->
+        chapterId = ch.id
+        chapterName = ch.name
+        subject = ch.subject
+        showChPicker = false
+      },
+      onDismiss = { showChPicker = false }
+    )
+  }
 
   val fieldColors = OutlinedTextFieldDefaults.colors(
     focusedBorderColor = MaterialTheme.colorScheme.primary,
@@ -482,27 +789,12 @@ private fun EditSingleMcqDialog(
         modifier = Modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp)
       ) {
-        Box {
-          OutlinedButton(
-            onClick = { showChMenu = true },
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-            modifier = Modifier.fillMaxWidth()
-          ) {
-            Text("$subject: $chapterName ▾", maxLines = 1, overflow = TextOverflow.Ellipsis)
-          }
-          DropdownMenu(expanded = showChMenu, onDismissRequest = { showChMenu = false }) {
-            chapters.forEach { ch ->
-              DropdownMenuItem(
-                text = { Text("${ch.subject}: ${ch.name}") },
-                onClick = {
-                  chapterId = ch.id
-                  chapterName = ch.name
-                  subject = ch.subject
-                  showChMenu = false
-                }
-              )
-            }
-          }
+        OutlinedButton(
+          onClick = { showChPicker = true },
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Text("$subject: $chapterName ▾", maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text("Question") }, minLines = 2, shape = RoundedCornerShape(12.dp), colors = fieldColors)
         OutlinedTextField(value = optA, onValueChange = { optA = it }, label = { Text("Option A") }, shape = RoundedCornerShape(12.dp), colors = fieldColors)

@@ -8,7 +8,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -17,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -24,22 +24,25 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -52,8 +55,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import com.example.ui.theme.RatingBestGreen
-import com.example.ui.theme.RatingWorstBlack
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -77,6 +79,8 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.data.model.McqQuestion
 import com.example.data.model.NeetChapter
+import com.example.ui.theme.RatingBestGreen
+import com.example.ui.theme.RatingWorstBlack
 import com.example.util.ExtractedMcqDraft
 import com.example.util.McqDiagramStorage
 import com.example.util.OfflineMcqParser
@@ -95,6 +99,10 @@ fun NeetMcqImportDialog(
   val scope = rememberCoroutineScope()
 
   var answerKeyText by remember { mutableStateOf("") }
+  var isManualChapterMode by remember { mutableStateOf(false) }
+  var selectedManualChapter by remember { mutableStateOf<NeetChapter?>(null) }
+  var showManualChapterPicker by remember { mutableStateOf(false) }
+
   var isProcessing by remember { mutableStateOf(false) }
   var progressFrac by remember { mutableFloatStateOf(0f) }
   var progressLabel by remember { mutableStateOf("") }
@@ -103,11 +111,29 @@ fun NeetMcqImportDialog(
   var drafts by remember { mutableStateOf<List<ExtractedMcqDraft>>(emptyList()) }
   var didRunExtraction by remember { mutableStateOf(false) }
   var extractionStats by remember { mutableStateOf("") }
+  var detectedDocChapter by remember { mutableStateOf<String?>(null) }
+
+  var draftForChapterChange by remember { mutableStateOf<ExtractedMcqDraft?>(null) }
+  var showChangeAllChapterPicker by remember { mutableStateOf(false) }
 
   var cropTargetDraft by remember { mutableStateOf<ExtractedMcqDraft?>(null) }
   var cropSourcePath by remember { mutableStateOf<String?>(null) }
   var diagramReplaceDraftId by remember { mutableStateOf<String?>(null) }
   var zoomPath by remember { mutableStateOf<String?>(null) }
+
+  val activeManualChapter = if (isManualChapterMode) selectedManualChapter else null
+  val canStartExtraction = !isProcessing && (!isManualChapterMode || selectedManualChapter != null)
+
+  val chapterBreakdown = remember(drafts) {
+    drafts.groupingBy { it.chapterName }.eachCount().entries.sortedByDescending { it.value }
+  }
+
+  fun formatStats(importedSize: Int, answersMapped: Int, diagramsDetected: Int, tablesDetected: Int): String {
+    val parts = mutableListOf("$importedSize Qs", "$answersMapped mapped")
+    if (diagramsDetected > 0) parts.add("$diagramsDetected diagram${if (diagramsDetected == 1) "" else "s"}")
+    if (tablesDetected > 0) parts.add("$tablesDetected table${if (tablesDetected == 1) "" else "s"}")
+    return parts.joinToString(" • ")
+  }
 
   val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
     if (uri != null) {
@@ -121,6 +147,7 @@ fun NeetMcqImportDialog(
           pdfUri = uri,
           chapters = chapters,
           externalAnswerKeyText = answerKeyText,
+          manualChapter = activeManualChapter,
           onProgress = { cur, total, label ->
             progressFrac = if (total > 0) cur.toFloat() / total.toFloat() else 0.5f
             progressLabel = label
@@ -130,9 +157,15 @@ fun NeetMcqImportDialog(
         didRunExtraction = true
         res.onSuccess { imported ->
           drafts = imported.drafts
-          extractionStats = "${imported.drafts.size} Qs • ${imported.answersMapped} mapped • ${imported.diagramsDetected} diagrams"
+          detectedDocChapter = imported.detectedDocumentChapter
+          extractionStats = formatStats(
+            imported.drafts.size,
+            imported.answersMapped,
+            imported.diagramsDetected,
+            imported.tablesDetected
+          )
           if (imported.drafts.isEmpty()) {
-            errorMsg = "No numbered MCQs detected. Check that questions look like '1.' or 'Q.1' with (A)/(B)/(C)/(D) options."
+            errorMsg = "No numbered MCQs detected. Check that questions look like '1.' or 'Q.1' with a./b./c./d. or (A)/(B)/(C)/(D) options."
           }
         }.onFailure { err ->
           errorMsg = err.message ?: "Failed to read PDF."
@@ -155,6 +188,7 @@ fun NeetMcqImportDialog(
           uris = uris,
           chapters = chapters,
           externalAnswerKeyText = answerKeyText,
+          manualChapter = activeManualChapter,
           onProgress = { cur, total, label ->
             progressFrac = if (total > 0) cur.toFloat() / total.toFloat() else 0.5f
             progressLabel = label
@@ -164,7 +198,13 @@ fun NeetMcqImportDialog(
         didRunExtraction = true
         res.onSuccess { imported ->
           drafts = imported.drafts
-          extractionStats = "${imported.drafts.size} Qs • ${imported.answersMapped} mapped • ${imported.diagramsDetected} diagrams"
+          detectedDocChapter = imported.detectedDocumentChapter
+          extractionStats = formatStats(
+            imported.drafts.size,
+            imported.answersMapped,
+            imported.diagramsDetected,
+            imported.tablesDetected
+          )
           if (imported.drafts.isEmpty()) {
             errorMsg = "No readable MCQs detected in the selected images."
           }
@@ -185,7 +225,6 @@ fun NeetMcqImportDialog(
         res.onSuccess { keyMap ->
           if (keyMap.isNotEmpty()) {
             answerKeyText = keyMap.toSortedMap().entries.joinToString(", ") { "${it.key}-${it.value}" }
-            // Also immediately apply onto existing drafts if already extracted
             if (drafts.isNotEmpty()) {
               drafts = drafts.map { d -> keyMap[d.questionNumber]?.let { d.copy(correctOption = it) } ?: d }
             }
@@ -226,11 +265,71 @@ fun NeetMcqImportDialog(
       if (path != null) {
         val target = drafts.firstOrNull { it.tempId == targetId }
         if (target != null) {
-          cropTargetDraft = target
+          cropTargetDraft = target.copy(
+            suggestedCropLeft = 0.04f,
+            suggestedCropTop = 0.04f,
+            suggestedCropRight = 0.96f,
+            suggestedCropBottom = 0.96f
+          )
           cropSourcePath = path
         }
       }
     }
+  }
+
+  if (showManualChapterPicker) {
+    SearchableChapterPickerDialog(
+      title = "Select Target Chapter",
+      chapters = chapters,
+      selectedChapterId = selectedManualChapter?.id,
+      onSelect = { ch ->
+        selectedManualChapter = ch
+        isManualChapterMode = true
+        showManualChapterPicker = false
+      },
+      onDismiss = { showManualChapterPicker = false }
+    )
+  }
+
+  if (showChangeAllChapterPicker) {
+    SearchableChapterPickerDialog(
+      title = "Assign All ${drafts.size} Questions to Chapter",
+      chapters = chapters,
+      selectedChapterId = drafts.firstOrNull()?.chapterId,
+      onSelect = { ch ->
+        drafts = drafts.map {
+          it.copy(
+            chapterId = ch.id,
+            chapterName = ch.name,
+            subject = ch.subject,
+            chapterMatchSource = "MANUAL"
+          )
+        }
+        detectedDocChapter = ch.name
+        showChangeAllChapterPicker = false
+      },
+      onDismiss = { showChangeAllChapterPicker = false }
+    )
+  }
+
+  draftForChapterChange?.let { target ->
+    SearchableChapterPickerDialog(
+      title = "Move Q${target.questionNumber} to Chapter",
+      chapters = chapters,
+      selectedChapterId = target.chapterId,
+      onSelect = { ch ->
+        drafts = drafts.map {
+          if (it.tempId == target.tempId) it.copy(
+            chapterId = ch.id,
+            chapterName = ch.name,
+            subject = ch.subject,
+            chapterMatchSource = "MANUAL"
+          ) else it
+        }
+        draftForChapterChange = null
+      },
+      onDismiss = { draftForChapterChange = null }
+    )
   }
 
   cropTargetDraft?.let { target ->
@@ -238,6 +337,10 @@ fun NeetMcqImportDialog(
     if (!src.isNullOrBlank()) {
       NeetDiagramCropDialog(
         sourceImagePath = src,
+        initialLeft = target.suggestedCropLeft,
+        initialTop = target.suggestedCropTop,
+        initialRight = target.suggestedCropRight,
+        initialBottom = target.suggestedCropBottom,
         onCropped = { croppedPath ->
           drafts = drafts.map { if (it.tempId == target.tempId) it.copy(diagramPath = croppedPath) else it }
           cropTargetDraft = null
@@ -281,7 +384,7 @@ fun NeetMcqImportDialog(
               style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
             )
             Text(
-              text = if (extractionStats.isNotBlank()) extractionStats else "Offline OCR • Smart diagram crop • Auto chapter split",
+              text = if (extractionStats.isNotBlank()) extractionStats else "Offline OCR • Column-accurate crop • Chapter segregation",
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               maxLines = 1,
@@ -329,14 +432,101 @@ fun NeetMcqImportDialog(
         }
 
         if (!didRunExtraction || drafts.isEmpty()) {
-          // Step 1: Pick PDF or Images + Optional Answer Key
+          // Step 1: Choose Chapter Segregation + Pick PDF/Images + Optional Answer Key
           Column(
             modifier = Modifier
               .weight(1f)
               .fillMaxWidth()
+              .verticalScroll(rememberScrollState())
               .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
           ) {
+            // Chapter Segregation Mode Card
+            Card(
+              shape = RoundedCornerShape(14.dp),
+              colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+              elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+            ) {
+              Column(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+              ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                  Icon(Icons.Default.MenuBook, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                  Spacer(modifier = Modifier.width(6.dp))
+                  Text(
+                    "Chapter Segregation",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                  )
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                  FilterChip(
+                    selected = !isManualChapterMode,
+                    onClick = { isManualChapterMode = false },
+                    leadingIcon = {
+                      Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                    },
+                    label = { Text("Auto-Detect Chapters") },
+                    shape = RoundedCornerShape(10.dp),
+                    colors = FilterChipDefaults.filterChipColors(
+                      containerColor = Color.Transparent,
+                      selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
+                      selectedLabelColor = MaterialTheme.colorScheme.primary
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                      borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                      selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                    ),
+                    modifier = Modifier.testTag("mcq_mode_auto_chip")
+                  )
+                  FilterChip(
+                    selected = isManualChapterMode,
+                    onClick = {
+                      isManualChapterMode = true
+                      if (selectedManualChapter == null) showManualChapterPicker = true
+                    },
+                    label = { Text("Select Chapter Manually") },
+                    shape = RoundedCornerShape(10.dp),
+                    colors = FilterChipDefaults.filterChipColors(
+                      containerColor = Color.Transparent,
+                      selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
+                      selectedLabelColor = MaterialTheme.colorScheme.primary
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                      borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                      selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                    ),
+                    modifier = Modifier.testTag("mcq_mode_manual_chip")
+                  )
+                }
+                if (isManualChapterMode) {
+                  OutlinedButton(
+                    onClick = { showManualChapterPicker = true },
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .heightIn(min = 48.dp)
+                      .testTag("mcq_select_manual_chapter_btn")
+                  ) {
+                    Text(
+                      text = selectedManualChapter?.let { "${it.subject}: ${it.name} ▾" } ?: "Tap to choose chapter ▾",
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis
+                    )
+                  }
+                } else {
+                  Text(
+                    "Automatically locks single-chapter PDFs by their title header and segregates mixed papers per question.",
+                    fontSize = 11.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                  )
+                }
+              }
+            }
+
             Row(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -346,7 +536,7 @@ fun NeetMcqImportDialog(
                 title = "Import PDF",
                 subtitle = "Question paper + key",
                 accent = MaterialTheme.colorScheme.primary,
-                enabled = !isProcessing,
+                enabled = canStartExtraction,
                 modifier = Modifier
                   .weight(1f)
                   .testTag("mcq_pick_pdf_btn"),
@@ -357,7 +547,7 @@ fun NeetMcqImportDialog(
                 title = "Import Images",
                 subtitle = "Up to 15 photos",
                 accent = MaterialTheme.colorScheme.primary,
-                enabled = !isProcessing,
+                enabled = canStartExtraction,
                 modifier = Modifier
                   .weight(1f)
                   .testTag("mcq_pick_images_btn"),
@@ -390,7 +580,7 @@ fun NeetMcqImportDialog(
                   )
                 }
                 Text(
-                  "Attach a separate answer key or paste pairs like \"1-A, 2-C, 3-B\". Keys inside the PDF are also detected automatically.",
+                  "Attach a separate answer key or paste pairs like \"1-A, 2-C, 3-B\". Keys inside the PDF (including multi-column Answer Key tables) are mapped automatically.",
                   fontSize = 11.5.sp,
                   color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -438,7 +628,13 @@ fun NeetMcqImportDialog(
               }
             }
 
-            if (initialMode == "PDF") {
+            if (isManualChapterMode && selectedManualChapter == null) {
+              Text(
+                "Please select a target chapter above before importing.",
+                fontSize = 12.sp,
+                color = Color(0xFFF59E0B)
+              )
+            } else if (initialMode == "PDF") {
               Text(
                 "Tap \"Import PDF\" above to select your question paper PDF.",
                 fontSize = 12.sp,
@@ -453,23 +649,97 @@ fun NeetMcqImportDialog(
             }
           }
         } else {
-          // Step 2: Review Extracted Drafts grouped by chapter
+          // Step 2: Review Segregation Summary + Extracted Drafts
           val unmappedCount = drafts.count { it.correctOption.isNullOrBlank() }
+
+          Card(
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 14.dp, vertical = 4.dp)
+          ) {
+            Column(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = if (isManualChapterMode && selectedManualChapter != null) {
+                      "Manual target: ${selectedManualChapter!!.name}"
+                    } else if (!detectedDocChapter.isNullOrBlank()) {
+                      "Segregated to: $detectedDocChapter"
+                    } else {
+                      "Segregated across ${chapterBreakdown.size} chapter${if (chapterBreakdown.size == 1) "" else "s"}"
+                    },
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                  )
+                  Text(
+                    text = "${drafts.size} ready • $unmappedCount unmapped",
+                    fontSize = 11.5.sp,
+                    color = if (unmappedCount > 0) Color(0xFFF59E0B) else RatingBestGreen,
+                    fontWeight = FontWeight.SemiBold
+                  )
+                }
+                TextButton(
+                  onClick = { showChangeAllChapterPicker = true },
+                  modifier = Modifier.testTag("mcq_change_all_chapter_btn")
+                ) {
+                  Icon(Icons.Default.DriveFileMove, contentDescription = null, modifier = Modifier.size(16.dp))
+                  Text(" Change All", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                }
+              }
+
+              FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+              ) {
+                chapterBreakdown.forEach { (chName, count) ->
+                  Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color.Transparent,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
+                  ) {
+                    Text(
+                      text = "$chName: $count",
+                      fontSize = 11.sp,
+                      color = MaterialTheme.colorScheme.primary,
+                      fontWeight = FontWeight.Medium,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                  }
+                }
+              }
+            }
+          }
+
           Row(
             modifier = Modifier
               .fillMaxWidth()
-              .padding(horizontal = 14.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+              .padding(horizontal = 14.dp),
+            horizontalArrangement = Arrangement.End
           ) {
-            Text(
-              text = "${drafts.size} ready • $unmappedCount unmapped",
-              fontSize = 12.sp,
-              color = if (unmappedCount > 0) Color(0xFFF59E0B) else RatingBestGreen,
-              fontWeight = FontWeight.SemiBold,
-              modifier = Modifier.weight(1f)
-            )
-            TextButton(onClick = { didRunExtraction = false; drafts = emptyList() }) {
+            TextButton(onClick = {
+              didRunExtraction = false
+              drafts = emptyList()
+              detectedDocChapter = null
+              extractionStats = ""
+            }) {
               Text("Scan Again")
             }
           }
@@ -484,18 +754,9 @@ fun NeetMcqImportDialog(
             items(drafts, key = { it.tempId }) { draft ->
               ExtractedDraftCard(
                 draft = draft,
-                chapters = chapters,
+                onChangeChapter = { draftForChapterChange = draft },
                 onSelectAnswer = { ans ->
                   drafts = drafts.map { if (it.tempId == draft.tempId) it.copy(correctOption = ans) else it }
-                },
-                onChangeChapter = { ch ->
-                  drafts = drafts.map {
-                    if (it.tempId == draft.tempId) it.copy(
-                      chapterId = ch.id,
-                      chapterName = ch.name,
-                      subject = ch.subject
-                    ) else it
-                  }
                 },
                 onRecropDiagram = {
                   val src = draft.sourcePagePath ?: draft.diagramPath
@@ -517,7 +778,7 @@ fun NeetMcqImportDialog(
                 },
                 onRemoveDiagram = {
                   McqDiagramStorage.deleteFileQuietly(draft.diagramPath)
-                  drafts = drafts.map { if (it.tempId == draft.tempId) it.copy(diagramPath = null) else it }
+                  drafts = drafts.map { if (it.tempId == draft.tempId) it.copy(diagramPath = null, visualKind = "NONE") else it }
                 },
                 onZoomDiagram = { path -> zoomPath = path },
                 onDelete = {
@@ -581,11 +842,12 @@ private fun ImportSourceTile(
   modifier: Modifier = Modifier,
   onClick: () -> Unit
 ) {
+  val alpha = if (enabled) 1f else 0.45f
   Card(
     modifier = modifier.clickable(enabled = enabled, onClick = onClick),
     shape = RoundedCornerShape(14.dp),
-    colors = CardDefaults.cardColors(containerColor = accent.copy(alpha = 0.1f)),
-    border = BorderStroke(1.dp, accent.copy(alpha = 0.38f)),
+    colors = CardDefaults.cardColors(containerColor = accent.copy(alpha = 0.1f * alpha)),
+    border = BorderStroke(1.dp, accent.copy(alpha = 0.38f * alpha)),
     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
   ) {
     Column(
@@ -594,9 +856,9 @@ private fun ImportSourceTile(
         .padding(14.dp),
       verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-      Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(28.dp))
-      Text(title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
-      Text(subtitle, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+      Icon(icon, contentDescription = null, tint = accent.copy(alpha = alpha), modifier = Modifier.size(28.dp))
+      Text(title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha))
+      Text(subtitle, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha))
     }
   }
 }
@@ -605,16 +867,24 @@ private fun ImportSourceTile(
 @Composable
 private fun ExtractedDraftCard(
   draft: ExtractedMcqDraft,
-  chapters: List<NeetChapter>,
   onSelectAnswer: (String?) -> Unit,
-  onChangeChapter: (NeetChapter) -> Unit,
+  onChangeChapter: () -> Unit,
   onRecropDiagram: () -> Unit,
   onReplaceDiagram: () -> Unit,
   onRemoveDiagram: () -> Unit,
   onZoomDiagram: (String) -> Unit,
   onDelete: () -> Unit
 ) {
-  var showChapterMenu by remember { mutableStateOf(false) }
+  val visualLabel = when (draft.visualKind.uppercase()) {
+    "DIAGRAM" -> "Diagram"
+    "TABLE" -> "Table"
+    else -> "Text Q"
+  }
+  val visualColor = when (draft.visualKind.uppercase()) {
+    "DIAGRAM" -> MaterialTheme.colorScheme.primary
+    "TABLE" -> Color(0xFF38BDF8)
+    else -> MaterialTheme.colorScheme.onSurfaceVariant
+  }
 
   Card(
     shape = RoundedCornerShape(14.dp),
@@ -637,11 +907,17 @@ private fun ExtractedDraftCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
       ) {
-        Box {
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
+          modifier = Modifier.weight(1f)
+        ) {
           Surface(
             shape = RoundedCornerShape(8.dp),
             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-            modifier = Modifier.clickable { showChapterMenu = true }
+            modifier = Modifier
+              .minimumInteractiveComponentSize()
+              .clickable { onChangeChapter() }
           ) {
             Text(
               text = "Q${draft.questionNumber} • ${draft.chapterName} ▾",
@@ -650,22 +926,20 @@ private fun ExtractedDraftCard(
               color = MaterialTheme.colorScheme.primary,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
-              modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
             )
           }
-          DropdownMenu(
-            expanded = showChapterMenu,
-            onDismissRequest = { showChapterMenu = false }
+          Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = visualColor.copy(alpha = 0.14f)
           ) {
-            chapters.forEach { ch ->
-              DropdownMenuItem(
-                text = { Text("${ch.subject}: ${ch.name}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                onClick = {
-                  onChangeChapter(ch)
-                  showChapterMenu = false
-                }
-              )
-            }
+            Text(
+              text = visualLabel,
+              fontSize = 10.5.sp,
+              fontWeight = FontWeight.SemiBold,
+              color = visualColor,
+              modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp)
+            )
           }
         }
         IconButton(onClick = onDelete) {
@@ -678,21 +952,21 @@ private fun ExtractedDraftCard(
       if (!draft.diagramPath.isNullOrBlank()) {
         AsyncImage(
           model = File(draft.diagramPath),
-          contentDescription = "Extracted diagram for question ${draft.questionNumber}",
+          contentDescription = "Extracted $visualLabel for question ${draft.questionNumber}",
           contentScale = ContentScale.Fit,
           modifier = Modifier
             .fillMaxWidth()
-            .height(140.dp)
+            .heightIn(min = 64.dp, max = 185.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(Color.White)
             .clickable { onZoomDiagram(draft.diagramPath) }
         )
       }
 
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         TextButton(onClick = onRecropDiagram) {
           Icon(Icons.Default.Crop, contentDescription = null, modifier = Modifier.size(16.dp))
-          Text(if (draft.diagramPath != null) " Recrop" else " Crop from page", fontSize = 12.sp)
+          Text(if (draft.diagramPath != null) " Recrop" else " Crop Question", fontSize = 12.sp)
         }
         TextButton(onClick = onReplaceDiagram) {
           Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))

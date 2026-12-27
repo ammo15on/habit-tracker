@@ -1,13 +1,14 @@
-# Habit & Study Tracker (Android) - v8.1
+# Habit & Study Tracker (Android) - v8.2
 
-A modern, offline-first Android application built with **Kotlin** and **Jetpack Compose (Material Design 3)** for daily habit tracking, NEET preparation schedules, a swipe-down 24-hour zoomable timeline, interactive time tracking, syllabus completion with toggle-and-counter chips, an offline NEET Questions & interactive MCQ test system with OCR/diagram cropping, home screen widgets, enhanced offline On-Device AI insights with 5/10/15-year weightage trends, an offline OCR Test Prep Planner, organized study notes with fuzzy search & highlighting, and productivity analytics.
+A modern, offline-first Android application built with **Kotlin** and **Jetpack Compose (Material Design 3)** for daily habit tracking, NEET preparation schedules, a swipe-down 24-hour zoomable timeline, interactive time tracking, syllabus completion with toggle-and-counter chips, an offline NEET Questions & interactive MCQ test system with column-accurate OCR, diagram/table cropping & chapter segregation, home screen widgets, enhanced offline On-Device AI insights with 5/10/15-year weightage trends, an offline OCR Test Prep Planner, organized study notes with fuzzy search & highlighting, and productivity analytics.
 
 ---
 
-## 📱 Pre-Built APKs (v8.1 & Version History)
+## 📱 Pre-Built APKs (v8.2 & Version History)
 
 The compiled Android application packages are available directly in the repository, preserving all historical releases:
-- **v8.1 Latest Release (NEET Questions & Interactive MCQ Test System, App-Matched Transparent Glass Theme, Event Subtask Timer Crash Fix, 24h Auto-Scheduling, Clean Task Titles & Notes, Timeline Zoom Toolbar Fix)**: [`apk/habit-tracker-v8.1.apk`](apk/habit-tracker-v8.1.apk)
+- **v8.2 Latest Release (Column-Accurate OCR & Diagram/Table Cropper, Single-Chapter Header Lock, Auto/Manual Segregation, Move Question(s) Between Chapters & Aspect-Preserving Visuals)**: [`apk/habit-tracker-v8.2.apk`](apk/habit-tracker-v8.2.apk)
+- **v8.1 Release (NEET Questions & Interactive MCQ Test System, App-Matched Transparent Glass Theme, Event Subtask Timer Crash Fix, 24h Auto-Scheduling, Clean Task Titles & Notes, Timeline Zoom Toolbar Fix)**: [`apk/habit-tracker-v8.1.apk`](apk/habit-tracker-v8.1.apk)
 - **v8.0 Release (Timer Sync Fix, Toggle+Counter Chips, Swipe-Down 24h Zoomable Timeline, 5/10/15Y NEET Weightage & Aesthetic Offline Test Prep Planner)**: [`apk/habit-tracker-v8.0.apk`](apk/habit-tracker-v8.0.apk)
 - **v7.9 Release (Calendar Sync Separation, Offline AI Analysis Sheet, Multi-Line Notification, Unified Hamburger, Larger Tab Headings & Notes Fuzzy Search)**: [`apk/habit-tracker-v7.9.apk`](apk/habit-tracker-v7.9.apk)
 - **v7.8 Release (Edge-to-Edge Chrome, Simultaneous Bar Hide, Snapshot Cache, AI Overrides & Voice Sync)**: [`apk/habit-tracker-v7.8.apk`](apk/habit-tracker-v7.8.apk)
@@ -34,7 +35,27 @@ The compiled Android application packages are available directly in the reposito
 - **Debug/Signed APK Output**: `app/build/outputs/apk/debug/app-debug.apk`
 - **Compatibility**: Android 7.0+ (API level 24+)
 - **Architecture**: Universal APK
-- **Version**: `8.1` (Version Code 25)
+- **Version**: `8.2` (Version Code 26)
+
+---
+
+## 🚀 Release v8.2 - Column-Accurate OCR, Smart Diagram/Table Cropping, Auto/Manual Segregation & Move Controls
+
+Built as the successor to **v8.1** with updated **v8.2** version badge in Settings & Hub:
+
+### 1. Two-Column Layout Engine & Accurate Question Cropping
+- **Column-First Reading Order**: Upgraded `OfflineMcqParser` to detect vertical column gutters automatically, separate top chapter banners, Left/Right columns, and full-width bottom `Answer Key` sections, and preserve cross-column question continuations without mixing opposite-column text.
+- **Watermark-Free Diagram & Table Cropping**: Replaced global cropping with column-scoped detection (`McqDiagramStorage`) that ignores faint center watermarks and text lines, crops true diagrams and bordered Match-the-Column/List-I tables accurately, and keeps simple text questions clean.
+- **Pre-Framed Recrop & Aspect-Preserving Display**: Opening **Crop Question / Recrop** pre-frames directly around that question's column and vertical band; Test Mode, Import Review, and Chapter Editor now render visuals with `ContentScale.Fit` and adaptive height limits so tables and diagrams are never distorted.
+- **Accurate Multi-Column Answer Keys**: Verified against real 5-page NEET PYQ papers (65-question grids, inline options, subtopic bars, and exam year-tag stripping).
+
+### 2. Fixed Chapter Classification & Auto/Manual Segregation
+- **Document Header Lock & Weighted Keywords**: Enriched **Cell: The Unit of Life** keywords and upgraded `NeetWeightageKnowledge.matchChapter` to weighted word-boundary scoring plus Page 1 banner / running-header locking so questions are no longer misclassified into **Cell Cycle and Cell Division**.
+- **Auto-Detect or Manual Chapter Import**: Added a **Chapter Segregation** card in Upload Question File allowing **Auto-Detect Chapters** or **Select Chapter Manually** via a searchable chapter picker before importing.
+- **Live Segregation Summary & Change All**: The Import Review screen clearly displays the detected/manual target chapter, per-chapter question counts, `Diagram` / `Table` / `Text Q` badges, and a one-tap **Change All** button to reassign every extracted question.
+
+### 3. Move Questions Between Chapters
+- **Single & Bulk Move**: Added a visible **Move** button on every question card and a **Move All** header action inside the Chapter Editor with a searchable chapter picker—transferring questions to another chapter while keeping their mapped answer key, diagram/table, bookmark, and spaced-repetition review status intact.
 
 ---
 
@@ -392,7 +413,8 @@ Built on the stable **v7.5** baseline with updated **v7.7** version badge in Set
 
 ```
 ├── apk/
-│   ├── habit-tracker-v8.1.apk    # Latest v8.1 APK release
+│   ├── habit-tracker-v8.2.apk    # Latest v8.2 APK release
+│   ├── habit-tracker-v8.1.apk    # Historical v8.1 APK
 │   ├── habit-tracker-v8.0.apk    # Historical v8.0 APK
 │   ├── habit-tracker-v7.9.apk    # Historical v7.9 APK
 │   ├── habit-tracker-v7.8.apk    # Historical v7.8 APK

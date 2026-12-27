@@ -531,7 +531,12 @@ object NeetWeightageKnowledge {
     ),
     ChapterWeightage(
       "Cell Cycle and Cell Division", "Botany", 3.8f, 3.2f, 2.7f,
-      listOf("cell cycle", "mitosis", "meiosis", "prophase", "pachytene", "crossing over"),
+      listOf(
+        "cell cycle", "mitosis", "meiosis", "prophase", "metaphase", "anaphase", "telophase",
+        "pachytene", "zygotene", "leptotene", "diplotene", "diakinesis", "crossing over",
+        "chiasmata", "synapsis", "bivalent", "tetrad", "interphase", "cytokinesis",
+        "quiescent stage", "g1 phase", "g2 phase", "s phase", "g0 phase", "spindle fibre"
+      ),
       listOf(
         t("Meiosis I Prophase Substages", 50, 48, 46, "L-Z-P-D-D sequence & chiasmata"),
         t("Interphase (G1/S/G2/G0) & DNA Amount", 32, 32, 32, "2C→4C chromosome count traps"),
@@ -558,7 +563,17 @@ object NeetWeightageKnowledge {
     ),
     ChapterWeightage(
       "Cell: The Unit of Life", "Botany", 3.2f, 2.9f, 2.7f,
-      listOf("unit of life", "organelle", "endomembrane", "ribosome", "mitochondria", "chloroplast", "chromosome"),
+      listOf(
+        "unit of life", "cell theory", "omnis cellula", "rudolf virchow", "organelle",
+        "endomembrane", "prokaryotic", "eukaryotic", "mesosome", "glycocalyx", "fimbriae",
+        "inclusion bodies", "gas vacuole", "pplo", "mycoplasma", "polysome", "chromatophore",
+        "golgi", "lysosome", "hydrolytic enzyme", "vacuole", "tonoplast", "endoplasmic reticulum",
+        "rough er", "smooth er", "mitochondria", "chloroplast", "plastid", "leucoplast",
+        "thylakoid", "grana", "stroma", "cristae", "ribosome", "cytoskeleton", "microtubule",
+        "microfilament", "centrosome", "centriole", "axoneme", "cartwheel", "nucleolus",
+        "nuclear envelope", "nuclear pore", "metacentric", "sub-metacentric", "acrocentric",
+        "telocentric", "centromere", "chromatin", "balbiani", "microbodies", "cell wall"
+      ),
       listOf(
         t("Endomembrane System & Plastids", 38, 36, 36, "Golgi, ER, lysosomes & vacuoles"),
         t("Prokaryote vs Eukaryote Structures", 32, 32, 32, "Mesosome, pili, 70S/80S, flagella 9+2"),
@@ -810,24 +825,36 @@ object NeetWeightageKnowledge {
     // 1. Exact match
     pool.firstOrNull { it.chapterName.equals(chapterName.trim(), ignoreCase = true) }?.let { return it }
 
-    // 2. Containment match
-    pool.firstOrNull {
-      val cNorm = it.chapterName.lowercase(Locale.ROOT)
-      cNorm.contains(norm) || norm.contains(cNorm)
-    }?.let { return it }
+    // 2. Full chapter name present inside input text (longest exact name wins)
+    pool.filter { norm.contains(it.chapterName.lowercase(Locale.ROOT)) }
+      .maxByOrNull { it.chapterName.length }
+      ?.let { return it }
 
-    // 3. Keyword overlap
+    // 3. Weighted keyword scoring (word-boundary safe; multi-word phrases score higher)
     val bestKeyword = pool
       .map { ch ->
-        val hits = ch.keywords.count { kw -> norm.contains(kw) }
-        ch to hits
+        var score = 0
+        for (kw in ch.keywords) {
+          val kwRegex = Regex("""(?<![a-z0-9])${Regex.escape(kw)}(?![a-z0-9])""")
+          if (kwRegex.containsMatchIn(norm)) {
+            score += if (' ' in kw) 4 else 2
+          }
+        }
+        ch to score
       }
       .filter { it.second > 0 }
       .maxByOrNull { it.second }
       ?.first
     if (bestKeyword != null) return bestKeyword
 
-    // 4. Token overlap fallback
+    // 4. Short input containment fallback (only when input looks like a chapter title <= 50 chars)
+    if (norm.length in 5..50) {
+      pool.filter { it.chapterName.lowercase(Locale.ROOT).contains(norm) }
+        .maxByOrNull { norm.length.toFloat() / it.chapterName.length.coerceAtLeast(1) }
+        ?.let { return it }
+    }
+
+    // 5. Token overlap fallback
     val tokens = norm.split(Regex("[^a-z0-9]+")).filter { it.length >= 4 && it != "chapter" && it != "unit" }
     if (tokens.isEmpty()) return null
     return pool

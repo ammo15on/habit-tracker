@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -562,22 +563,24 @@ fun NeetMcqTestScreen(
                   color = MaterialTheme.colorScheme.onSurface
                 )
 
-                // Extracted diagram if present
+                // Extracted diagram or table if present (aspect-preserving, no distortion)
                 if (!currentQ.diagramPath.isNullOrBlank() && File(currentQ.diagramPath).exists()) {
                   Box(
                     modifier = Modifier
                       .fillMaxWidth()
-                      .height(190.dp)
+                      .heightIn(min = 80.dp, max = 300.dp)
                       .clip(RoundedCornerShape(10.dp))
                       .background(Color.White)
+                      .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
                       .clickable { zoomDiagramPath = currentQ.diagramPath }
                   ) {
                     AsyncImage(
                       model = File(currentQ.diagramPath),
-                      contentDescription = "Question ${currentIndex + 1} diagram",
+                      contentDescription = "Question ${currentIndex + 1} diagram or table",
                       contentScale = ContentScale.Fit,
                       modifier = Modifier
-                        .fillMaxSize()
+                        .fillMaxWidth()
+                        .heightIn(min = 80.dp, max = 300.dp)
                         .padding(6.dp)
                     )
                     Surface(

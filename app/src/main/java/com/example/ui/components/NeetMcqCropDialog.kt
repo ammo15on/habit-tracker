@@ -68,6 +68,10 @@ import java.io.File
 @Composable
 fun NeetDiagramCropDialog(
   sourceImagePath: String,
+  initialLeft: Float = 0.08f,
+  initialTop: Float = 0.20f,
+  initialRight: Float = 0.92f,
+  initialBottom: Float = 0.75f,
   onCropped: (String) -> Unit,
   onDismiss: () -> Unit
 ) {
@@ -76,10 +80,10 @@ fun NeetDiagramCropDialog(
     McqDiagramStorage.decodeFileBitmap(sourceImagePath, maxDim = 1800)
   }
 
-  var left by remember { mutableFloatStateOf(0.08f) }
-  var right by remember { mutableFloatStateOf(0.92f) }
-  var top by remember { mutableFloatStateOf(0.20f) }
-  var bottom by remember { mutableFloatStateOf(0.75f) }
+  var left by remember(sourceImagePath, initialLeft) { mutableFloatStateOf(initialLeft.coerceIn(0f, 0.90f)) }
+  var right by remember(sourceImagePath, initialRight) { mutableFloatStateOf(initialRight.coerceIn(left + 0.08f, 1f)) }
+  var top by remember(sourceImagePath, initialTop) { mutableFloatStateOf(initialTop.coerceIn(0f, 0.90f)) }
+  var bottom by remember(sourceImagePath, initialBottom) { mutableFloatStateOf(initialBottom.coerceIn(top + 0.08f, 1f)) }
 
   Dialog(
     onDismissRequest = onDismiss,
