@@ -6,9 +6,12 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.model.DayRating
 import com.example.data.model.HabitTask
 import com.example.data.model.HabitTaskLog
+import com.example.data.model.McqQuestion
+import com.example.data.model.McqTestAttempt
 import com.example.data.model.NeetChapter
-import com.example.data.model.NeetTallyCounter
 import com.example.data.model.NeetTestScore
+import com.example.data.model.PausedMcqSession
+import com.example.data.model.PausedMcqSessionStore
 import com.example.data.model.NoteEntity
 import com.example.data.model.PlannedTask
 import com.example.data.model.RatingType
@@ -421,8 +424,12 @@ class HabitViewModel(
     .stateIn(viewModelScope, SharingStarted.Eagerly, cachedPlanEvents)
   val allNeetChapters: StateFlow<List<NeetChapter>> = repository.allNeetChapters
     .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-  val allNeetTallyCounters: StateFlow<List<NeetTallyCounter>> = repository.allNeetTallyCounters
-    .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+  val allMcqQuestions: StateFlow<List<McqQuestion>> = repository.allMcqQuestions
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+  val allMcqTestAttempts: StateFlow<List<McqTestAttempt>> = repository.allMcqTestAttempts
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+  private val _pausedMcqSession = MutableStateFlow<PausedMcqSession?>(appContext?.let { PausedMcqSessionStore.load(it) })
+  val pausedMcqSession: StateFlow<PausedMcqSession?> = _pausedMcqSession.asStateFlow()
   val allNotes: StateFlow<List<NoteEntity>> = repository.allNotes
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
   val allAiChats = repository.allAiChats
@@ -465,10 +472,6 @@ class HabitViewModel(
         if (missingChapters.isNotEmpty()) {
           repository.insertAllNeetChapters(missingChapters)
         }
-      }
-      val existingCounters = repository.allNeetTallyCounters.first()
-      if (existingCounters.isEmpty()) {
-        repository.insertAllNeetTallyCounters(NeetTallyCounter.DEFAULT_COUNTERS)
       }
       repository.syncLegacyChapterNotesToNotesTable()
       notifyNeetWidgetUpdated()
@@ -2068,54 +2071,49 @@ class HabitViewModel(
     }
   }
 
-  // NEET Tally Counters Operations
-  fun addNeetTallyCounter(
-    title: String,
-    initialCount: Int = 0,
-    target: Int = 0,
-    unit: String = "times"
-  ) {
-    if (title.isBlank()) return
-    viewModelScope.launch {
-      val counter = NeetTallyCounter(
-        title = title.trim(),
-        count = initialCount.coerceAtLeast(0),
-        target = target.coerceAtLeast(0),
-        unit = unit.trim().ifBlank { "times" }
-      )
-      repository.insertNeetTallyCounter(counter)
+  // NEET MCQ Question Bank & Test Operations
+  fun importMcqQuestions(questions: List<McqQuestion>) {
+    if (questions.isEmpty()) return
+    viewModelScope.launch(Dispatchers.IO) {
+      repository.insertAllMcqQuestions(questions)
     }
   }
 
-  fun updateNeetTallyCounter(counter: NeetTallyCounter) {
-    viewModelScope.launch {
-      repository.updateNeetTallyCounter(counter)
+  fun saveMcqQuestion(question: McqQuestion) {
+    viewModelScope.launch(Dispatchers.IO) {
+      if (question.id == 0L) {
+        repository.insertMcqQuestion(question)
+      } else {
+        repository.updateMcqQuestion(question)
+      }
     }
   }
 
-  fun incrementNeetTally(counter: NeetTallyCounter, delta: Int = 1) {
-    viewModelScope.launch {
-      val newCount = (counter.count + delta).coerceAtLeast(0)
-      repository.updateNeetTallyCounter(counter.copy(count = newCount))
+  fun deleteMcqQuestion(question: McqQuestion) {
+    viewModelScope.launch(Dispatchers.IO) {
+      repository.deleteMcqQuestion(question)
     }
   }
 
-  fun decrementNeetTally(counter: NeetTallyCounter, delta: Int = 1) {
-    viewModelScope.launch {
-      val newCount = (counter.count - delta).coerceAtLeast(0)
-      repository.updateNeetTallyCounter(counter.copy(count = newCount))
+  fun savePausedMcqSession(session: PausedMcqSession?) {
+    _pausedMcqSession.value = session
+    appContext?.let { ctx ->
+      if (session == null) PausedMcqSessionStore.clear(ctx)
+      else PausedMcqSessionStore.save(ctx, session)
     }
   }
 
-  fun resetNeetTally(counter: NeetTallyCounter) {
-    viewModelScope.launch {
-      repository.updateNeetTallyCounter(counter.copy(count = 0))
+  fun completeMcqTest(result: com.example.ui.components.McqTestFinishResult) {
+    viewModelScope.launch(Dispatchers.IO) {
+      repository.updateAllMcqQuestions(result.updatedQuestions)
+      repository.insertMcqTestAttempt(result.attempt)
     }
+    savePausedMcqSession(null)
   }
 
-  fun deleteNeetTallyCounter(counter: NeetTallyCounter) {
-    viewModelScope.launch {
-      repository.deleteNeetTallyCounter(counter)
+  fun deleteMcqAttempt(attemptId: Long) {
+    viewModelScope.launch(Dispatchers.IO) {
+      repository.deleteMcqTestAttemptById(attemptId)
     }
   }
 
@@ -2336,7 +2334,8 @@ class HabitViewModel(
       events = repository.allPlanEvents.first(),
       presets = repository.allTaskPresets.first(),
       chapters = repository.allNeetChapters.first(),
-      counters = repository.allNeetTallyCounters.first(),
+      mcqQuestions = repository.allMcqQuestions.first(),
+      mcqAttempts = repository.allMcqTestAttempts.first(),
       notes = repository.allNotes.first(),
       aiChats = repository.allAiChats.first(),
       customSubjects = noteFolderPreferences?.customSubjects?.value ?: emptyList(),
@@ -2385,10 +2384,11 @@ class HabitViewModel(
       plannedTasks = p.plannedTasks,
       events = p.events,
       chapters = p.chapters,
-      counters = p.counters,
       presets = p.presets,
       notes = p.notes,
-      aiChats = p.aiChats
+      aiChats = p.aiChats,
+      mcqQuestions = p.mcqQuestions,
+      mcqAttempts = p.mcqAttempts
     )
     repository.syncLegacyChapterNotesToNotesTable()
 

@@ -5,8 +5,9 @@ import com.example.data.model.AiChatEntity
 import com.example.data.model.DayRating
 import com.example.data.model.HabitTask
 import com.example.data.model.HabitTaskLog
+import com.example.data.model.McqQuestion
+import com.example.data.model.McqTestAttempt
 import com.example.data.model.NeetChapter
-import com.example.data.model.NeetTallyCounter
 import com.example.data.model.NeetTestScore
 import com.example.data.model.NoteEntity
 import com.example.data.model.PlanEvent
@@ -27,7 +28,8 @@ class HabitRepository(private val dao: HabitDao) {
   val allNeetScores: Flow<List<NeetTestScore>> = dao.getAllNeetScores()
   val allPlannedTasks: Flow<List<PlannedTask>> = dao.getAllPlannedTasks()
   val allNeetChapters: Flow<List<NeetChapter>> = dao.getAllNeetChapters()
-  val allNeetTallyCounters: Flow<List<NeetTallyCounter>> = dao.getAllNeetTallyCounters()
+  val allMcqQuestions: Flow<List<McqQuestion>> = dao.getAllMcqQuestions()
+  val allMcqTestAttempts: Flow<List<McqTestAttempt>> = dao.getAllMcqTestAttempts()
   val allPlanEvents: Flow<List<PlanEvent>> = dao.getAllPlanEvents()
   val allNotes: Flow<List<NoteEntity>> = dao.getAllNotes()
 
@@ -452,16 +454,43 @@ class HabitRepository(private val dao: HabitDao) {
     }
   }
 
-  // NEET Tally Counter operations
-  suspend fun insertNeetTallyCounter(counter: NeetTallyCounter): Long = dao.insertNeetTallyCounter(counter)
+  // NEET MCQ Question Bank operations
+  suspend fun getAllMcqQuestionsDirect(): List<McqQuestion> = dao.getAllMcqQuestionsDirect()
 
-  suspend fun insertAllNeetTallyCounters(counters: List<NeetTallyCounter>) = dao.insertAllNeetTallyCounters(counters)
+  suspend fun insertMcqQuestion(question: McqQuestion): Long = dao.insertMcqQuestion(question)
 
-  suspend fun updateNeetTallyCounter(counter: NeetTallyCounter) = dao.updateNeetTallyCounter(counter)
+  suspend fun insertAllMcqQuestions(questions: List<McqQuestion>): List<Long> = dao.insertAllMcqQuestions(questions)
 
-  suspend fun deleteNeetTallyCounter(counter: NeetTallyCounter) = dao.deleteNeetTallyCounter(counter)
+  suspend fun updateMcqQuestion(question: McqQuestion) = dao.updateMcqQuestion(question)
 
-  suspend fun deleteNeetTallyCounterById(id: Long) = dao.deleteNeetTallyCounterById(id)
+  suspend fun updateAllMcqQuestions(questions: List<McqQuestion>) = dao.updateAllMcqQuestions(questions)
+
+  suspend fun deleteMcqQuestion(question: McqQuestion) = dao.deleteMcqQuestion(question)
+
+  suspend fun deleteMcqQuestionById(id: Long) = dao.deleteMcqQuestionById(id)
+
+  suspend fun getMcqQuestionsByChapterDirect(chapterName: String): List<McqQuestion> =
+    dao.getMcqQuestionsByChapterDirect(chapterName)
+
+  suspend fun getMcqQuestionsByChapterAndSourceDirect(chapterName: String, sourceType: String): List<McqQuestion> =
+    dao.getMcqQuestionsByChapterAndSourceDirect(chapterName, sourceType)
+
+  suspend fun getMcqQuestionsBySourceDirect(sourceType: String): List<McqQuestion> =
+    dao.getMcqQuestionsBySourceDirect(sourceType)
+
+  suspend fun deleteMcqQuestionsByChapter(chapterName: String): Int =
+    dao.deleteMcqQuestionsByChapter(chapterName)
+
+  suspend fun deleteMcqQuestionsByChapterAndSource(chapterName: String, sourceType: String): Int =
+    dao.deleteMcqQuestionsByChapterAndSource(chapterName, sourceType)
+
+  suspend fun deleteMcqQuestionsBySource(sourceType: String): Int =
+    dao.deleteMcqQuestionsBySource(sourceType)
+
+  // NEET MCQ Test Attempts operations
+  suspend fun insertMcqTestAttempt(attempt: McqTestAttempt): Long = dao.insertMcqTestAttempt(attempt)
+
+  suspend fun deleteMcqTestAttemptById(id: Long) = dao.deleteMcqTestAttemptById(id)
 
   // Plan Event operations
   suspend fun insertPlanEvent(event: PlanEvent): Long {
@@ -546,10 +575,11 @@ class HabitRepository(private val dao: HabitDao) {
     plannedTasks: List<PlannedTask>,
     events: List<PlanEvent>,
     chapters: List<NeetChapter>,
-    counters: List<NeetTallyCounter>,
     presets: List<TaskPreset> = emptyList(),
     notes: List<NoteEntity> = emptyList(),
-    aiChats: List<AiChatEntity> = emptyList()
+    aiChats: List<AiChatEntity> = emptyList(),
+    mcqQuestions: List<McqQuestion> = emptyList(),
+    mcqAttempts: List<McqTestAttempt> = emptyList()
   ) {
     if (tasks.isNotEmpty()) dao.insertAllTasks(tasks)
     if (logs.isNotEmpty()) dao.insertAllLogs(logs)
@@ -558,10 +588,11 @@ class HabitRepository(private val dao: HabitDao) {
     if (plannedTasks.isNotEmpty()) dao.insertAllPlannedTasks(plannedTasks)
     if (events.isNotEmpty()) dao.insertAllPlanEvents(events)
     if (chapters.isNotEmpty()) dao.insertAllNeetChapters(chapters)
-    if (counters.isNotEmpty()) dao.insertAllNeetTallyCounters(counters)
     if (presets.isNotEmpty()) dao.insertAllTaskPresets(presets)
     if (notes.isNotEmpty()) dao.insertAllNotes(notes)
     if (aiChats.isNotEmpty()) dao.insertAllAiChats(aiChats)
+    if (mcqQuestions.isNotEmpty()) dao.insertAllMcqQuestions(mcqQuestions)
+    if (mcqAttempts.isNotEmpty()) dao.insertAllMcqTestAttempts(mcqAttempts)
   }
 
   // AI Chat History

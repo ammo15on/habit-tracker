@@ -12,8 +12,8 @@ import com.example.data.model.AiChatEntity
 import com.example.data.model.DayRating
 import com.example.data.model.HabitTask
 import com.example.data.model.HabitTaskLog
+import com.example.data.model.McqQuestion
 import com.example.data.model.NeetChapter
-import com.example.data.model.NeetTallyCounter
 import com.example.data.model.NeetTestScore
 import com.example.data.model.NoteAttachment
 import com.example.data.model.NoteEntity
@@ -167,7 +167,7 @@ class WidgetAndNotesTest {
         events = listOf(PlanEvent(id = 5L, title = "Full Test Week", startDate = "2026-11-20", endDate = "2026-11-26")),
         presets = listOf(TaskPreset(id = 6L, name = "NCERT Drill", targetTimeMinutes = 45)),
         chapters = listOf(NeetChapter(id = 42L, name = "Electrostatic Potential and Capacitance", subject = "Physics", isCompleted = true, notes = "1. Gauss law")),
-        counters = listOf(NeetTallyCounter(id = 8L, title = "MCQs", count = 120, target = 500, unit = "Qs")),
+        mcqQuestions = listOf(McqQuestion(id = 8L, chapterId = 42L, chapterName = "Electrostatic Potential and Capacitance", subject = "Physics", questionText = "Unit of potential?", optionA = "Volt", optionB = "Amp", optionC = "Ohm", optionD = "Watt", correctOption = "A")),
         notes = listOf(note),
         aiChats = listOf(AiChatEntity(id = 9L, role = "user", text = "Explain Gauss Law", timestamp = 1000L)),
         customSubjects = listOf("Organic Notes"),

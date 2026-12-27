@@ -4,7 +4,6 @@ import com.example.data.model.DayRating
 import com.example.data.model.HabitTask
 import com.example.data.model.HabitTaskLog
 import com.example.data.model.NeetChapter
-import com.example.data.model.NeetTallyCounter
 import com.example.data.model.NeetTestScore
 import com.example.data.model.PlannedTask
 import com.example.data.model.RatingType
@@ -21,7 +20,6 @@ object OnDeviceModelEngine {
     plannedTasks: List<PlannedTask> = emptyList(),
     chapters: List<NeetChapter> = emptyList(),
     scores: List<NeetTestScore> = emptyList(),
-    tallies: List<NeetTallyCounter> = emptyList(),
     subjectTimes: List<SubjectTimeBreakdown> = emptyList()
   ): String {
     val cleanQ = question.trim().lowercase(Locale.ROOT)

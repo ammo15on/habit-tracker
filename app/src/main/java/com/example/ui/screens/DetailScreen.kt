@@ -129,7 +129,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.NeetChapter
-import com.example.data.model.NeetTallyCounter
 import com.example.data.model.NeetTestScore
 import com.example.data.model.RatingType
 import com.example.ui.AiChatMessage
@@ -143,7 +142,6 @@ import com.example.ui.TimelineCycleMode
 import com.example.ui.WeekSummary
 import com.example.util.ChapterButtonItem
 import com.example.ui.components.AddEditChapterDialog
-import com.example.ui.components.AddEditTallyDialog
 import com.example.ui.components.AddNeetScoreDialog
 import com.example.ui.components.CompletedDayTasksDialog
 import com.example.ui.components.HamburgerMenuDialog
@@ -180,7 +178,9 @@ fun DetailScreen(
   val neetScores by viewModel.allNeetScores.collectAsStateWithLifecycle()
   val neetChapters by viewModel.allNeetChapters.collectAsStateWithLifecycle()
   val allNotes by viewModel.allNotes.collectAsStateWithLifecycle()
-  val neetTallyCounters by viewModel.allNeetTallyCounters.collectAsStateWithLifecycle()
+  val mcqQuestions by viewModel.allMcqQuestions.collectAsStateWithLifecycle()
+  val mcqAttempts by viewModel.allMcqTestAttempts.collectAsStateWithLifecycle()
+  val pausedMcqSession by viewModel.pausedMcqSession.collectAsStateWithLifecycle()
   val subjectTimeBreakdown by viewModel.subjectTimeBreakdown.collectAsStateWithLifecycle()
   val taskSubjectAttributions by viewModel.taskSubjectAttributions.collectAsStateWithLifecycle()
   val taskSubjectOverrides by viewModel.taskSubjectOverrides.collectAsStateWithLifecycle()
@@ -204,8 +204,6 @@ fun DetailScreen(
   var showAddNeetDialog by remember { mutableStateOf(false) }
   var showAddChapterDialog by remember { mutableStateOf(false) }
   var chapterToEdit by remember { mutableStateOf<NeetChapter?>(null) }
-  var showAddTallyDialog by remember { mutableStateOf(false) }
-  var tallyToEdit by remember { mutableStateOf<NeetTallyCounter?>(null) }
 
   val pagerState = rememberPagerState(
     initialPage = selectedTab.ordinal,
@@ -437,8 +435,9 @@ fun DetailScreen(
         1 -> {
           NeetSectionView(
             chapters = neetChapters,
-            tallyCounters = neetTallyCounters,
-            habitTallyList = tallyAnalytics,
+            mcqQuestions = mcqQuestions,
+            mcqAttempts = mcqAttempts,
+            pausedMcqSession = pausedMcqSession,
             testScores = neetScores,
             chapterButtons = chapterButtons,
             onToggleChapterButtonEnabled = { viewModel.toggleChapterButtonEnabled(it) },
@@ -478,18 +477,12 @@ fun DetailScreen(
             onAddChapterClick = { showAddChapterDialog = true },
             onEditChapterClick = { chapterToEdit = it },
             onDeleteChapterClick = { viewModel.deleteNeetChapter(it) },
-            onAddTallyClick = { showAddTallyDialog = true },
-            onEditTallyClick = { tallyToEdit = it },
-            onIncrementTally = { counter, delta ->
-              haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-              viewModel.incrementNeetTally(counter, delta)
-            },
-            onDecrementTally = { counter, delta ->
-              haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-              viewModel.decrementNeetTally(counter, delta)
-            },
-            onResetTally = { viewModel.resetNeetTally(it) },
-            onDeleteTally = { viewModel.deleteNeetTallyCounter(it) },
+            onImportMcqQuestions = { viewModel.importMcqQuestions(it) },
+            onSaveMcqQuestion = { viewModel.saveMcqQuestion(it) },
+            onDeleteMcqQuestion = { viewModel.deleteMcqQuestion(it) },
+            onSavePausedMcqSession = { viewModel.savePausedMcqSession(it) },
+            onCompleteMcqTest = { viewModel.completeMcqTest(it) },
+            onDeleteMcqAttempt = { viewModel.deleteMcqAttempt(it) },
             onAddScoreClick = { showAddNeetDialog = true },
             onDeleteScoreClick = { viewModel.deleteNeetScore(it) },
             allNotes = allNotes,
@@ -773,49 +766,6 @@ fun DetailScreen(
     )
   }
 
-  // Add Tally Counter Dialog
-  if (showAddTallyDialog) {
-    AddEditTallyDialog(
-      counter = null,
-      onDismiss = { showAddTallyDialog = false },
-      onSave = { title, initialCount, target, unit ->
-        viewModel.addNeetTallyCounter(
-          title = title,
-          initialCount = initialCount,
-          target = target,
-          unit = unit
-        )
-        showAddTallyDialog = false
-      }
-    )
-  }
-
-  // Edit Tally Counter Dialog
-  tallyToEdit?.let { counter ->
-    AddEditTallyDialog(
-      counter = counter,
-      onDismiss = { tallyToEdit = null },
-      onSave = { title, count, target, unit ->
-        viewModel.updateNeetTallyCounter(
-          counter.copy(
-            title = title,
-            count = count,
-            target = target,
-            unit = unit
-          )
-        )
-        tallyToEdit = null
-      },
-      onDelete = {
-        viewModel.deleteNeetTallyCounter(counter)
-        tallyToEdit = null
-      },
-      onReset = {
-        viewModel.resetNeetTally(counter)
-        tallyToEdit = null
-      }
-    )
-  }
 }
 
 // -------------------------------------------------------------

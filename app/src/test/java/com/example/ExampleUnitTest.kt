@@ -1,8 +1,9 @@
 package com.example
 
 import com.example.data.model.HabitTask
+import com.example.data.model.McqQuestion
+import com.example.data.model.McqStatus
 import com.example.data.model.NeetChapter
-import com.example.data.model.NeetTallyCounter
 import com.example.ui.AnalyticsTab
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -54,11 +55,38 @@ class ExampleUnitTest {
   }
 
   @Test
-  fun neetTallyCounter_presets_containRequestedStudyItems() {
-    val presetNames = NeetTallyCounter.DEFAULT_COUNTERS.map { it.title }
-    assertTrue(presetNames.contains("Full Mock Tests Given"))
-    assertTrue(presetNames.contains("Physics Numericals Solved"))
-    assertTrue(presetNames.contains("NCERT Biology Line-by-Line Revisions"))
-    assertTrue(presetNames.contains("OMR Sheet Bubble Practice"))
+  fun mcqQuestion_neetScoring_andSpacedWrongMastery() {
+    val t0 = 1_000_000_000L
+    val base = McqQuestion(
+      chapterName = "Wave Optics",
+      subject = "Physics",
+      questionText = "Fringe width depends on?",
+      optionA = "Wavelength",
+      optionB = "Mass",
+      optionC = "Charge",
+      optionD = "Density",
+      correctOption = "A"
+    )
+    val wrong = base.applyAttemptOutcome("B", nowMs = t0)
+    assertEquals(-1, wrong.scoreDelta)
+    assertEquals(McqStatus.WRONG, wrong.updatedQuestion.statusEnum())
+    assertEquals(0, wrong.updatedQuestion.wrongStreakCorrectCount)
+
+    // 1st correct try keeps it in WRONG at 1/2
+    val firstCorrect = wrong.updatedQuestion.applyAttemptOutcome("A", nowMs = t0 + McqQuestion.DAY_MS)
+    assertEquals(4, firstCorrect.scoreDelta)
+    assertEquals(McqStatus.WRONG, firstCorrect.updatedQuestion.statusEnum())
+    assertEquals(1, firstCorrect.updatedQuestion.wrongStreakCorrectCount)
+
+    // Correct try after only 3 days must NOT graduate yet
+    val tooEarly = firstCorrect.updatedQuestion.applyAttemptOutcome("A", nowMs = t0 + 4 * McqQuestion.DAY_MS)
+    assertEquals(McqStatus.WRONG, tooEarly.updatedQuestion.statusEnum())
+    assertEquals(1, tooEarly.updatedQuestion.wrongStreakCorrectCount)
+
+    // Correct try >= 7 days after 1st correct try graduates to CORRECT
+    val graduated = tooEarly.updatedQuestion.applyAttemptOutcome("A", nowMs = t0 + 8 * McqQuestion.DAY_MS)
+    assertEquals(4, graduated.scoreDelta)
+    assertEquals(McqStatus.CORRECT, graduated.updatedQuestion.statusEnum())
+    assertTrue(graduated.graduatedFromWrong)
   }
 }

@@ -6,8 +6,9 @@ import com.example.data.model.AiChatEntity
 import com.example.data.model.DayRating
 import com.example.data.model.HabitTask
 import com.example.data.model.HabitTaskLog
+import com.example.data.model.McqQuestion
+import com.example.data.model.McqTestAttempt
 import com.example.data.model.NeetChapter
-import com.example.data.model.NeetTallyCounter
 import com.example.data.model.NeetTestScore
 import com.example.data.model.NoteAttachment
 import com.example.data.model.NoteEntity
@@ -37,7 +38,8 @@ data class BackupPayload(
   val events: List<PlanEvent> = emptyList(),
   val presets: List<TaskPreset> = emptyList(),
   val chapters: List<NeetChapter> = emptyList(),
-  val counters: List<NeetTallyCounter> = emptyList(),
+  val mcqQuestions: List<McqQuestion> = emptyList(),
+  val mcqAttempts: List<McqTestAttempt> = emptyList(),
   val notes: List<NoteEntity> = emptyList(),
   val aiChats: List<AiChatEntity> = emptyList(),
   val customSubjects: List<String> = emptyList(),
@@ -60,7 +62,8 @@ data class BackupImportResult(
       payload.events.size +
       payload.presets.size +
       payload.chapters.size +
-      payload.counters.size +
+      payload.mcqQuestions.size +
+      payload.mcqAttempts.size +
       payload.notes.size +
       payload.aiChats.size
 }
@@ -206,17 +209,52 @@ object BackupArchiveManager {
     }
     root.put("chapters", chaptersArray)
 
-    val countersArray = JSONArray()
-    payload.counters.forEach { c ->
-      countersArray.put(JSONObject().apply {
-        put("id", c.id)
-        put("title", c.title)
-        put("count", c.count)
-        put("target", c.target)
-        put("unit", c.unit)
+    val mcqQuestionsArray = JSONArray()
+    payload.mcqQuestions.forEach { q ->
+      mcqQuestionsArray.put(JSONObject().apply {
+        put("id", q.id)
+        put("chapterId", q.chapterId)
+        put("chapterName", q.chapterName)
+        put("subject", q.subject)
+        put("questionText", q.questionText)
+        put("optionA", q.optionA)
+        put("optionB", q.optionB)
+        put("optionC", q.optionC)
+        put("optionD", q.optionD)
+        if (!q.correctOption.isNullOrBlank()) put("correctOption", q.correctOption)
+        if (!q.diagramPath.isNullOrBlank()) put("diagramPath", mediaPathMapper(q.diagramPath))
+        put("isBookmarked", q.isBookmarked)
+        put("status", q.status)
+        put("wrongStreakCorrectCount", q.wrongStreakCorrectCount)
+        put("lastWrongCorrectTimestampMs", q.lastWrongCorrectTimestampMs)
+        put("lastAttemptTimestampMs", q.lastAttemptTimestampMs)
+        put("createdAt", q.createdAt)
+        put("sourceType", q.sourceType)
+        put("pyqTag", q.pyqTag)
       })
     }
-    root.put("counters", countersArray)
+    root.put("mcqQuestions", mcqQuestionsArray)
+
+    val mcqAttemptsArray = JSONArray()
+    payload.mcqAttempts.forEach { a ->
+      mcqAttemptsArray.put(JSONObject().apply {
+        put("id", a.id)
+        put("timestamp", a.timestamp)
+        put("chapterSummary", a.chapterSummary)
+        put("timerMode", a.timerMode)
+        put("durationSeconds", a.durationSeconds)
+        put("totalQuestions", a.totalQuestions)
+        put("correctCount", a.correctCount)
+        put("wrongCount", a.wrongCount)
+        put("skippedCount", a.skippedCount)
+        put("bookmarkedCount", a.bookmarkedCount)
+        put("unmappedCount", a.unmappedCount)
+        put("score", a.score)
+        put("maxScore", a.maxScore)
+        put("itemsJson", a.itemsJson)
+      })
+    }
+    root.put("mcqAttempts", mcqAttemptsArray)
 
     val notesArray = JSONArray()
     payload.notes.forEach { n ->
@@ -446,18 +484,60 @@ object BackupArchiveManager {
       }
     }
 
-    val countersList = mutableListOf<NeetTallyCounter>()
-    if (root.has("counters")) {
-      val arr = root.getJSONArray("counters")
+    val mcqQuestionsList = mutableListOf<McqQuestion>()
+    if (root.has("mcqQuestions")) {
+      val arr = root.getJSONArray("mcqQuestions")
       for (i in 0 until arr.length()) {
         val o = arr.getJSONObject(i)
-        countersList.add(
-          NeetTallyCounter(
+        val rawDiagram = o.optString("diagramPath", "").takeIf { it.isNotBlank() }
+        val restoredDiagram = rawDiagram?.let { mediaPathRestorer(it) }
+        mcqQuestionsList.add(
+          McqQuestion(
             id = o.optLong("id", 0L),
-            title = o.optString("title", o.optString("name", "")),
-            count = o.optInt("count", 0),
-            target = o.optInt("target", o.optInt("targetCount", 0)),
-            unit = o.optString("unit", "times")
+            chapterId = o.optLong("chapterId", 0L),
+            chapterName = o.optString("chapterName", "General"),
+            subject = o.optString("subject", "General"),
+            questionText = o.optString("questionText", ""),
+            optionA = o.optString("optionA", ""),
+            optionB = o.optString("optionB", ""),
+            optionC = o.optString("optionC", ""),
+            optionD = o.optString("optionD", ""),
+            correctOption = o.optString("correctOption", "").takeIf { it.isNotBlank() },
+            diagramPath = restoredDiagram,
+            isBookmarked = o.optBoolean("isBookmarked", false),
+            status = o.optString("status", "NEW"),
+            wrongStreakCorrectCount = o.optInt("wrongStreakCorrectCount", 0),
+            lastWrongCorrectTimestampMs = o.optLong("lastWrongCorrectTimestampMs", 0L),
+            lastAttemptTimestampMs = o.optLong("lastAttemptTimestampMs", 0L),
+            createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+            sourceType = o.optString("sourceType", McqQuestion.SOURCE_USER_UPLOAD),
+            pyqTag = o.optString("pyqTag", "")
+          )
+        )
+      }
+    }
+
+    val mcqAttemptsList = mutableListOf<McqTestAttempt>()
+    if (root.has("mcqAttempts")) {
+      val arr = root.getJSONArray("mcqAttempts")
+      for (i in 0 until arr.length()) {
+        val o = arr.getJSONObject(i)
+        mcqAttemptsList.add(
+          McqTestAttempt(
+            id = o.optLong("id", 0L),
+            timestamp = o.optLong("timestamp", System.currentTimeMillis()),
+            chapterSummary = o.optString("chapterSummary", ""),
+            timerMode = o.optString("timerMode", "COUNT_UP"),
+            durationSeconds = o.optLong("durationSeconds", 0L),
+            totalQuestions = o.optInt("totalQuestions", 0),
+            correctCount = o.optInt("correctCount", 0),
+            wrongCount = o.optInt("wrongCount", 0),
+            skippedCount = o.optInt("skippedCount", 0),
+            bookmarkedCount = o.optInt("bookmarkedCount", 0),
+            unmappedCount = o.optInt("unmappedCount", 0),
+            score = o.optInt("score", 0),
+            maxScore = o.optInt("maxScore", 0),
+            itemsJson = o.optString("itemsJson", "[]")
           )
         )
       }
@@ -540,7 +620,8 @@ object BackupArchiveManager {
       events = eventsList,
       presets = presetsList,
       chapters = chaptersList,
-      counters = countersList,
+      mcqQuestions = mcqQuestionsList,
+      mcqAttempts = mcqAttemptsList,
       notes = notesList,
       aiChats = aiChatsList,
       customSubjects = customSubjects,

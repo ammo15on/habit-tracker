@@ -32,8 +32,8 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.School
@@ -72,18 +72,20 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.McqQuestion
+import com.example.data.model.McqTestAttempt
 import com.example.data.model.NeetChapter
-import com.example.data.model.NeetTallyCounter
 import com.example.data.model.NeetTestScore
 import com.example.data.model.NoteEntity
-import com.example.ui.TaskTallyItem
+import com.example.data.model.PausedMcqSession
+import com.example.ui.components.McqTestFinishResult
 import com.example.ui.components.NeetProgressWidgetCard
 import com.example.ui.theme.RatingBestGreen
 import com.example.util.DateUtils
 
 enum class NeetSubTab {
   CHAPTERS,
-  TALLY,
+  QUESTIONS,
   TEST_MARKS
 }
 
@@ -91,8 +93,9 @@ enum class NeetSubTab {
 @Composable
 fun NeetSectionView(
   chapters: List<NeetChapter>,
-  tallyCounters: List<NeetTallyCounter>,
-  habitTallyList: List<TaskTallyItem>,
+  mcqQuestions: List<McqQuestion>,
+  mcqAttempts: List<McqTestAttempt>,
+  pausedMcqSession: PausedMcqSession?,
   testScores: List<NeetTestScore>,
   onToggleChapterCompleted: (NeetChapter) -> Unit,
   onToggleChapterPyq: (NeetChapter) -> Unit,
@@ -104,12 +107,12 @@ fun NeetSectionView(
   onAddChapterClick: () -> Unit,
   onEditChapterClick: (NeetChapter) -> Unit,
   onDeleteChapterClick: (NeetChapter) -> Unit,
-  onAddTallyClick: () -> Unit,
-  onEditTallyClick: (NeetTallyCounter) -> Unit,
-  onIncrementTally: (NeetTallyCounter, Int) -> Unit,
-  onDecrementTally: (NeetTallyCounter, Int) -> Unit,
-  onResetTally: (NeetTallyCounter) -> Unit,
-  onDeleteTally: (NeetTallyCounter) -> Unit,
+  onImportMcqQuestions: (List<McqQuestion>) -> Unit,
+  onSaveMcqQuestion: (McqQuestion) -> Unit,
+  onDeleteMcqQuestion: (McqQuestion) -> Unit,
+  onSavePausedMcqSession: (PausedMcqSession?) -> Unit,
+  onCompleteMcqTest: (McqTestFinishResult) -> Unit,
+  onDeleteMcqAttempt: (Long) -> Unit,
   onAddScoreClick: () -> Unit,
   onDeleteScoreClick: (NeetTestScore) -> Unit,
   chapterButtons: List<ChapterButtonItem> = ChapterButtonPreferences.DEFAULT_BUTTONS,
@@ -162,13 +165,13 @@ fun NeetSectionView(
         }
       )
       Tab(
-        selected = selectedSubTab == NeetSubTab.TALLY,
-        onClick = { selectedSubTab = NeetSubTab.TALLY },
+        selected = selectedSubTab == NeetSubTab.QUESTIONS,
+        onClick = { selectedSubTab = NeetSubTab.QUESTIONS },
         text = {
           Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.FormatListNumbered, contentDescription = null, modifier = Modifier.size(15.dp))
+            Icon(Icons.Default.Quiz, contentDescription = null, modifier = Modifier.size(15.dp))
             Spacer(modifier = Modifier.width(5.dp))
-            Text("Tally (${tallyCounters.size})", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Text("Questions (${mcqQuestions.size})", fontWeight = FontWeight.Bold, fontSize = 12.sp)
           }
         }
       )
@@ -211,16 +214,18 @@ fun NeetSectionView(
           onOpenChapterNotes = onOpenChapterNotes
         )
       }
-      NeetSubTab.TALLY -> {
-        NeetTallyCountersView(
-          counters = tallyCounters,
-          habitTallyList = habitTallyList,
-          onAddCounterClick = onAddTallyClick,
-          onEditCounterClick = onEditTallyClick,
-          onIncrement = onIncrementTally,
-          onDecrement = onDecrementTally,
-          onReset = onResetTally,
-          onDelete = onDeleteTally
+      NeetSubTab.QUESTIONS -> {
+        NeetQuestionsView(
+          chapters = chapters,
+          questions = mcqQuestions,
+          attempts = mcqAttempts,
+          pausedSession = pausedMcqSession,
+          onImportQuestions = onImportMcqQuestions,
+          onSaveQuestion = onSaveMcqQuestion,
+          onDeleteQuestion = onDeleteMcqQuestion,
+          onSavePausedSession = onSavePausedMcqSession,
+          onCompleteTest = onCompleteMcqTest,
+          onDeleteAttempt = onDeleteMcqAttempt
         )
       }
       NeetSubTab.TEST_MARKS -> {
@@ -978,338 +983,7 @@ private fun TickButton(
 }
 
 // ----------------------------------------------------------------------------
-// 2. NEET TALLY COUNTERS COMPONENT (bot ncert read, bot q, etc. + add/edit)
-// ----------------------------------------------------------------------------
-@Composable
-private fun NeetTallyCountersView(
-  counters: List<NeetTallyCounter>,
-  habitTallyList: List<TaskTallyItem>,
-  onAddCounterClick: () -> Unit,
-  onEditCounterClick: (NeetTallyCounter) -> Unit,
-  onIncrement: (NeetTallyCounter, Int) -> Unit,
-  onDecrement: (NeetTallyCounter, Int) -> Unit,
-  onReset: (NeetTallyCounter) -> Unit,
-  onDelete: (NeetTallyCounter) -> Unit
-) {
-  var showHabitRepetitions by remember { mutableStateOf(false) }
-
-  LazyColumn(
-    modifier = Modifier.fillMaxSize(),
-    contentPadding = PaddingValues(bottom = 104.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp)
-  ) {
-    // Header & Add Counter
-    item {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        Column {
-          Text(
-            text = "Study Activity Tally",
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-          )
-          Text(
-            text = "Count NCERT readings, question practice, & revisions",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-          )
-        }
-
-        Button(
-          onClick = onAddCounterClick,
-          contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-          shape = RoundedCornerShape(10.dp),
-          colors = ButtonDefaults.buttonColors(containerColor = RatingBestGreen),
-          modifier = Modifier.defaultMinSize(minWidth = 1.dp, minHeight = 32.dp)
-        ) {
-          Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
-          Spacer(modifier = Modifier.width(3.dp))
-          Text("Add Tally", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        }
-      }
-    }
-
-    // Tally Counter Items
-    if (counters.isEmpty()) {
-      item {
-        Card(
-          modifier = Modifier.fillMaxWidth(),
-          shape = RoundedCornerShape(14.dp),
-          colors = CardDefaults.cardColors(containerColor = Color.Transparent),
-          elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-          border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-        ) {
-          Column(
-            modifier = Modifier.padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-          ) {
-            Text("No tally counters yet", fontWeight = FontWeight.SemiBold)
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-              "Tap '+ Add Tally' above to start counting questions and NCERT reads.",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-          }
-        }
-      }
-    } else {
-      items(counters, key = { it.id }) { counter ->
-        NeetTallyCard(
-          counter = counter,
-          onIncrement = { delta -> onIncrement(counter, delta) },
-          onDecrement = { delta -> onDecrement(counter, delta) },
-          onReset = { onReset(counter) },
-          onEdit = { onEditCounterClick(counter) },
-          onDelete = { onDelete(counter) }
-        )
-      }
-    }
-
-    // Expandable Habit Repetitions Tally
-    item {
-      Spacer(modifier = Modifier.height(8.dp))
-      Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-      ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-          Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .clickable { showHabitRepetitions = !showHabitRepetitions },
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-          ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              Icon(Icons.Default.TrendingUp, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-              Spacer(modifier = Modifier.width(8.dp))
-              Text(
-                text = "Habit Repetitions Tally (${habitTallyList.size})",
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-              )
-            }
-            Icon(
-              imageVector = if (showHabitRepetitions) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-              contentDescription = null,
-              tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-          }
-
-          AnimatedVisibility(visible = showHabitRepetitions) {
-            Column(
-              modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 10.dp),
-              verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-              if (habitTallyList.isEmpty()) {
-                Text(
-                  text = "No daily habit completions logged yet.",
-                  style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-              } else {
-                habitTallyList.forEach { habit ->
-                  Row(
-                    modifier = Modifier
-                      .fillMaxWidth()
-                      .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
-                      .padding(10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                  ) {
-                    Column {
-                      Text(habit.taskName, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                      Text(
-                        text = "Time logged: ${DateUtils.formatTime(habit.totalTimeSeconds)}",
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                      )
-                    }
-
-                    Box(
-                      modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(RatingBestGreen.copy(alpha = 0.15f))
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                      Text(
-                        text = "${habit.completionCount} done",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                        color = RatingBestGreen
-                      )
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-}
-
-@Composable
-private fun NeetTallyCard(
-  counter: NeetTallyCounter,
-  onIncrement: (Int) -> Unit,
-  onDecrement: (Int) -> Unit,
-  onReset: () -> Unit,
-  onEdit: () -> Unit,
-  onDelete: () -> Unit
-) {
-  Card(
-    modifier = Modifier.fillMaxWidth(),
-    shape = RoundedCornerShape(16.dp),
-    colors = CardDefaults.cardColors(containerColor = Color.Transparent),
-    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-  ) {
-    Column(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(14.dp)
-    ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = counter.title,
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onSurface
-          )
-          Text(
-            text = if (counter.target > 0) "Goal: ${counter.target} ${counter.unit}" else "Unit: ${counter.unit}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-          )
-        }
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          IconButton(onClick = onEdit, modifier = Modifier.size(28.dp)) {
-            Icon(Icons.Default.Edit, contentDescription = "Edit Tally", modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-          }
-          IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
-            Icon(Icons.Default.Delete, contentDescription = "Delete Tally", modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.error)
-          }
-        }
-      }
-
-      Spacer(modifier = Modifier.height(10.dp))
-
-      // Big Count Display
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        Row(verticalAlignment = Alignment.Bottom) {
-          Text(
-            text = "${counter.count}",
-            style = MaterialTheme.typography.headlineLarge.copy(
-              fontWeight = FontWeight.ExtraBold,
-              fontSize = 36.sp,
-              color = RatingBestGreen
-            )
-          )
-          Spacer(modifier = Modifier.width(6.dp))
-          Text(
-            text = counter.unit,
-            style = MaterialTheme.typography.titleSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
-            modifier = Modifier.padding(bottom = 6.dp)
-          )
-        }
-
-        // Quick decrement & reset
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-          OutlinedButton(
-            onClick = onReset,
-            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-            shape = RoundedCornerShape(8.dp),
-            modifier = Modifier.defaultMinSize(minWidth = 1.dp, minHeight = 28.dp)
-          ) {
-            Icon(Icons.Default.RestartAlt, contentDescription = "Reset", modifier = Modifier.size(12.dp))
-          }
-
-          OutlinedButton(
-            onClick = { onDecrement(1) },
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-            shape = RoundedCornerShape(8.dp),
-            modifier = Modifier.defaultMinSize(minWidth = 1.dp, minHeight = 28.dp)
-          ) {
-            Text("-1", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-          }
-        }
-      }
-
-      if (counter.target > 0) {
-        Spacer(modifier = Modifier.height(6.dp))
-        val progress = (counter.count.toFloat() / counter.target).coerceIn(0f, 1f)
-        LinearProgressIndicator(
-          progress = progress,
-          modifier = Modifier
-            .fillMaxWidth()
-            .height(6.dp)
-            .clip(RoundedCornerShape(3.dp)),
-          color = RatingBestGreen,
-          trackColor = MaterialTheme.colorScheme.surfaceVariant
-        )
-      }
-
-      Spacer(modifier = Modifier.height(10.dp))
-
-      // Quick Increment buttons (+1, +5, +10)
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-      ) {
-        Button(
-          onClick = { onIncrement(1) },
-          shape = RoundedCornerShape(10.dp),
-          colors = ButtonDefaults.buttonColors(containerColor = RatingBestGreen),
-          modifier = Modifier.weight(1f)
-        ) {
-          Text("+1", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-        }
-
-        Button(
-          onClick = { onIncrement(5) },
-          shape = RoundedCornerShape(10.dp),
-          colors = ButtonDefaults.buttonColors(containerColor = RatingBestGreen.copy(alpha = 0.85f)),
-          modifier = Modifier.weight(1f)
-        ) {
-          Text("+5", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-        }
-
-        Button(
-          onClick = { onIncrement(10) },
-          shape = RoundedCornerShape(10.dp),
-          colors = ButtonDefaults.buttonColors(containerColor = RatingBestGreen.copy(alpha = 0.7f)),
-          modifier = Modifier.weight(1f)
-        ) {
-          Text("+10", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-        }
-      }
-    }
-  }
-}
-
-// ----------------------------------------------------------------------------
-// 3. NEET TEST SCORES COMPONENT
+// 2. NEET TEST SCORES COMPONENT
 // ----------------------------------------------------------------------------
 @Composable
 private fun NeetTestScoresView(

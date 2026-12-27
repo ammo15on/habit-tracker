@@ -182,7 +182,7 @@ object OnDeviceAiModel {
         if (lowSubject != null && lowSubject.seconds < 3600L) {
           sb.append("• Spend at least 90 minutes on **${lowSubject.name}** today to balance subject coverage.\n")
         } else {
-          sb.append("• Review 30 PYQs from your most recent completed chapter and update your tally in the NEET tab!\n")
+          sb.append("• Review 30 PYQs from your most recent completed chapter in the NEET Questions tab!\n")
         }
         sb.append("• Maintain your evening study streak to lock in another 'Best' day rating 😊.")
       }

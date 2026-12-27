@@ -1,13 +1,13 @@
 # Habit & Study Tracker (Android) - v8.1
 
-A modern, offline-first Android application built with **Kotlin** and **Jetpack Compose (Material Design 3)** for daily habit tracking, NEET preparation schedules, a swipe-down 24-hour zoomable timeline, interactive time tracking, syllabus completion with toggle-and-counter chips, home screen widgets, enhanced offline On-Device AI insights with 5/10/15-year weightage trends, an offline OCR Test Prep Planner, organized study notes with fuzzy search & highlighting, and productivity analytics.
+A modern, offline-first Android application built with **Kotlin** and **Jetpack Compose (Material Design 3)** for daily habit tracking, NEET preparation schedules, a swipe-down 24-hour zoomable timeline, interactive time tracking, syllabus completion with toggle-and-counter chips, an offline NEET Questions & interactive MCQ test system with OCR/diagram cropping, home screen widgets, enhanced offline On-Device AI insights with 5/10/15-year weightage trends, an offline OCR Test Prep Planner, organized study notes with fuzzy search & highlighting, and productivity analytics.
 
 ---
 
 ## 📱 Pre-Built APKs (v8.1 & Version History)
 
 The compiled Android application packages are available directly in the repository, preserving all historical releases:
-- **v8.1 Latest Release (Event Subtask Timer Crash Fix, 24h Auto-Scheduling, Clean Task Titles & Notes, Timeline Zoom Toolbar Fix)**: [`apk/habit-tracker-v8.1.apk`](apk/habit-tracker-v8.1.apk)
+- **v8.1 Latest Release (NEET Questions & Interactive MCQ Test System, App-Matched Transparent Glass Theme, Event Subtask Timer Crash Fix, 24h Auto-Scheduling, Clean Task Titles & Notes, Timeline Zoom Toolbar Fix)**: [`apk/habit-tracker-v8.1.apk`](apk/habit-tracker-v8.1.apk)
 - **v8.0 Release (Timer Sync Fix, Toggle+Counter Chips, Swipe-Down 24h Zoomable Timeline, 5/10/15Y NEET Weightage & Aesthetic Offline Test Prep Planner)**: [`apk/habit-tracker-v8.0.apk`](apk/habit-tracker-v8.0.apk)
 - **v7.9 Release (Calendar Sync Separation, Offline AI Analysis Sheet, Multi-Line Notification, Unified Hamburger, Larger Tab Headings & Notes Fuzzy Search)**: [`apk/habit-tracker-v7.9.apk`](apk/habit-tracker-v7.9.apk)
 - **v7.8 Release (Edge-to-Edge Chrome, Simultaneous Bar Hide, Snapshot Cache, AI Overrides & Voice Sync)**: [`apk/habit-tracker-v7.8.apk`](apk/habit-tracker-v7.8.apk)
@@ -52,6 +52,13 @@ Built as the successor to **v8.0** with updated **v8.1** version badge in Settin
 ### 3. Clean Task Names, Structured Notes & Toolbar Fix
 - **No Time or Test Name Clutter in Titles**: Stripped timestamps (e.g., `8:00 AM •`) and unit test names (e.g., `Unit Test- 7:`) from task titles and placed test name, scheduled time range, duration, chapter/subject, priority, and rationale into clean per-task notes (replacing the raw `"Generated offline..."` summary note).
 - **Zoom Toolbar Layout Fix**: Fixed right-edge clipping of the `+` zoom button on the 24-Hour Day Grid header while keeping full `48.dp` touch targets.
+
+### 4. NEET Questions & Interactive MCQ Test System (Replaces Tally)
+- **Full-Screen NEET Exam Interface**: Choose chapters and either **Count-Up** or **Countdown** timer before starting; features a live top timer, Submit dialog (Pause / Finish / Continue), swipeable question number row highlighting the active question, zoomable extracted diagrams, bookmarks, and 4 options (`+4` correct, `−1` wrong, `0` skipped).
+- **Summary & Spaced Wrong Mastery**: Chapter-wise Wrong, Skipped, Correct, and Bookmarked summary tiles plus previous attempt history (date/time, marks, accuracy, and time taken). Questions answered wrong remain in **Wrong** until answered correctly **2 consecutive times at least 7 days apart**.
+- **Offline OCR Importer & Smart Diagram Cropper**: Upload PDFs or images with optional answer keys; automatically segregates chapters on-device via ML Kit OCR and `PdfRenderer`, auto-crops diagrams, and lets you manually map answers, recrop/replace/remove diagrams, edit questions, or delete items per chapter (synced with Test Mode).
+- **App-Matched Transparent Glass Theme**: Restyled the Questions hub, Start Test/Summary/Upload/Chapter cards, full-screen Test interface, Answer Review, Import Reviewer, Diagram Cropper, and Chapter Editor to use transparent bordered glass cards and your active dynamic theme color.
+- **Tally Removed Cleanly**: Completely removed Tally counters from the app UI, backups, and database via non-destructive Room DB **v19** migration.
 
 ---
 
@@ -370,7 +377,7 @@ Built on the stable **v7.5** baseline with updated **v7.7** version badge in Set
 - **UI Framework**: Jetpack Compose with Material Design 3 (M3)
 - **Programming Language**: Kotlin (100%)
 - **Architecture**: MVVM (Model-View-ViewModel) + Repository Pattern
-- **Local Persistence**: Jetpack Room Database (SQLite) v18 (non-destructive migrations v1 → v18)
+- **Local Persistence**: Jetpack Room Database (SQLite) v19 (non-destructive migrations v1 → v19)
 - **On-Device OCR**: ML Kit Latin Text Recognition + Android `PdfRenderer` (100% offline)
 - **Background Processing**: Android Foreground Service (`TimerForegroundService`)
 - **State Management**: StateFlow & `collectAsStateWithLifecycle`
@@ -385,7 +392,8 @@ Built on the stable **v7.5** baseline with updated **v7.7** version badge in Set
 
 ```
 ├── apk/
-│   ├── habit-tracker-v8.0.apk    # Latest v8.0 APK release
+│   ├── habit-tracker-v8.1.apk    # Latest v8.1 APK release
+│   ├── habit-tracker-v8.0.apk    # Historical v8.0 APK
 │   ├── habit-tracker-v7.9.apk    # Historical v7.9 APK
 │   ├── habit-tracker-v7.8.apk    # Historical v7.8 APK
 │   ├── habit-tracker-v7.7.apk    # Historical v7.7 APK

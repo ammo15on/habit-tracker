@@ -9,8 +9,9 @@ import androidx.room.Update
 import com.example.data.model.DayRating
 import com.example.data.model.HabitTask
 import com.example.data.model.HabitTaskLog
+import com.example.data.model.McqQuestion
+import com.example.data.model.McqTestAttempt
 import com.example.data.model.NeetChapter
-import com.example.data.model.NeetTallyCounter
 import com.example.data.model.NeetTestScore
 import com.example.data.model.NoteEntity
 import com.example.data.model.PlanEvent
@@ -149,24 +150,70 @@ interface HabitDao {
   @Query("DELETE FROM neet_chapters WHERE id = :id")
   suspend fun deleteNeetChapterById(id: Long)
 
-  // NEET Tally Counters
-  @Query("SELECT * FROM neet_tally_counters ORDER BY id ASC")
-  fun getAllNeetTallyCounters(): Flow<List<NeetTallyCounter>>
+  // NEET MCQ Questions
+  @Query("SELECT * FROM mcq_questions ORDER BY chapterName ASC, id ASC")
+  fun getAllMcqQuestions(): Flow<List<McqQuestion>>
+
+  @Query("SELECT * FROM mcq_questions ORDER BY chapterName ASC, id ASC")
+  suspend fun getAllMcqQuestionsDirect(): List<McqQuestion>
+
+  @Query("SELECT * FROM mcq_questions WHERE id = :id LIMIT 1")
+  suspend fun getMcqQuestionById(id: Long): McqQuestion?
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
-  suspend fun insertNeetTallyCounter(counter: NeetTallyCounter): Long
+  suspend fun insertMcqQuestion(question: McqQuestion): Long
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
-  suspend fun insertAllNeetTallyCounters(counters: List<NeetTallyCounter>)
+  suspend fun insertAllMcqQuestions(questions: List<McqQuestion>): List<Long>
 
   @Update
-  suspend fun updateNeetTallyCounter(counter: NeetTallyCounter)
+  suspend fun updateMcqQuestion(question: McqQuestion)
+
+  @Update
+  suspend fun updateAllMcqQuestions(questions: List<McqQuestion>)
 
   @Delete
-  suspend fun deleteNeetTallyCounter(counter: NeetTallyCounter)
+  suspend fun deleteMcqQuestion(question: McqQuestion)
 
-  @Query("DELETE FROM neet_tally_counters WHERE id = :id")
-  suspend fun deleteNeetTallyCounterById(id: Long)
+  @Query("DELETE FROM mcq_questions WHERE id = :id")
+  suspend fun deleteMcqQuestionById(id: Long)
+
+  @Query("DELETE FROM mcq_questions")
+  suspend fun clearAllMcqQuestions()
+
+  @Query("SELECT * FROM mcq_questions WHERE LOWER(chapterName) = LOWER(:chapterName)")
+  suspend fun getMcqQuestionsByChapterDirect(chapterName: String): List<McqQuestion>
+
+  @Query("SELECT * FROM mcq_questions WHERE LOWER(chapterName) = LOWER(:chapterName) AND sourceType = :sourceType")
+  suspend fun getMcqQuestionsByChapterAndSourceDirect(chapterName: String, sourceType: String): List<McqQuestion>
+
+  @Query("SELECT * FROM mcq_questions WHERE sourceType = :sourceType")
+  suspend fun getMcqQuestionsBySourceDirect(sourceType: String): List<McqQuestion>
+
+  @Query("DELETE FROM mcq_questions WHERE LOWER(chapterName) = LOWER(:chapterName)")
+  suspend fun deleteMcqQuestionsByChapter(chapterName: String): Int
+
+  @Query("DELETE FROM mcq_questions WHERE LOWER(chapterName) = LOWER(:chapterName) AND sourceType = :sourceType")
+  suspend fun deleteMcqQuestionsByChapterAndSource(chapterName: String, sourceType: String): Int
+
+  @Query("DELETE FROM mcq_questions WHERE sourceType = :sourceType")
+  suspend fun deleteMcqQuestionsBySource(sourceType: String): Int
+
+  // NEET MCQ Test Attempts
+  @Query("SELECT * FROM mcq_test_attempts ORDER BY timestamp DESC")
+  fun getAllMcqTestAttempts(): Flow<List<McqTestAttempt>>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertMcqTestAttempt(attempt: McqTestAttempt): Long
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertAllMcqTestAttempts(attempts: List<McqTestAttempt>)
+
+  @Query("DELETE FROM mcq_test_attempts WHERE id = :id")
+  suspend fun deleteMcqTestAttemptById(id: Long)
+
+  @Query("DELETE FROM mcq_test_attempts")
+  suspend fun clearAllMcqTestAttempts()
 
   // Plan Events
   @Query("SELECT * FROM plan_events ORDER BY startDate ASC, id ASC")
