@@ -60,7 +60,14 @@ object GoogleTasksSyncManager {
       val account = task.getResult(ApiException::class.java)
       Result.success(account)
     } catch (e: ApiException) {
-      Result.failure(Exception("Google sign-in failed (code ${e.statusCode}). Please try again."))
+      val msg = when (e.statusCode) {
+        10 -> "Google sign-in config error (code 10): this app's signing fingerprint (SHA-1) or Google Tasks OAuth client isn't registered yet for com.aistudio.habittracker.uqxvp. Finish free setup and retry."
+        12500 -> "Google sign-in failed (code 12500): check Google Cloud OAuth consent screen & make sure your email is listed as a test user."
+        7 -> "Network error during Google sign-in. Check your internet connection and try again."
+        12501 -> "Google sign-in was cancelled."
+        else -> "Google sign-in failed (code ${e.statusCode}). Please try again."
+      }
+      Result.failure(Exception(msg))
     } catch (e: Exception) {
       Result.failure(e)
     }

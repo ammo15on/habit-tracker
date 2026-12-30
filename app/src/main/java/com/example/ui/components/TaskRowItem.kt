@@ -127,6 +127,9 @@ fun TaskRowItem(
         )
         .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
+      val hasTextNote = task.noteText.isNotBlank()
+      val hasAnyNote = hasTextNote || task.noteImageUri != null
+
       Column(
         modifier = Modifier
           .fillMaxWidth()
@@ -138,10 +141,21 @@ fun TaskRowItem(
           horizontalArrangement = Arrangement.SpaceBetween
         ) {
           // Left Column: Full Task Name (smaller, unwrapped) & Time Spent + Target Indicator
+          // Tapping this column toggles the hidden notes box when the task has notes
           Column(
             modifier = Modifier
               .weight(1f)
               .padding(end = 8.dp)
+              .then(
+                if (hasAnyNote) {
+                  Modifier
+                    .clickable {
+                      haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                      isNoteExpanded = !isNoteExpanded
+                    }
+                    .testTag("task_note_expand_${task.id}")
+                } else Modifier
+              )
           ) {
             Row(verticalAlignment = Alignment.Top) {
               if (task.isDefault) {
@@ -276,6 +290,30 @@ fun TaskRowItem(
                   color = RatingBestGreen
                 )
               }
+
+              if (hasAnyNote) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                    .padding(horizontal = 5.dp, vertical = 2.dp)
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.Notes,
+                    contentDescription = if (isNoteExpanded) "Hide notes" else "Show notes",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(11.dp)
+                  )
+                  Spacer(modifier = Modifier.width(2.dp))
+                  Icon(
+                    imageVector = if (isNoteExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(12.dp)
+                  )
+                }
+              }
             }
           }
 
@@ -398,99 +436,67 @@ fun TaskRowItem(
           }
         }
 
-        // Note section: Expandable Text Note and/or Image Note thumbnail (Transparent Glass)
-        val hasTextNote = task.noteText.isNotBlank()
-        if (hasTextNote || task.noteImageUri != null) {
+        // Note section: Hidden completely until expanded so cards with notes match tasks without notes
+        if (hasAnyNote && isNoteExpanded) {
           Spacer(modifier = Modifier.height(8.dp))
-          Column(
+          Row(
             modifier = Modifier
               .fillMaxWidth()
               .clip(RoundedCornerShape(8.dp))
               .background(Color.White.copy(alpha = 0.06f))
               .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(8.dp))
-              .then(
-                if (hasTextNote) {
-                  Modifier
-                    .clickable {
-                      haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                      isNoteExpanded = !isNoteExpanded
-                    }
-                    .testTag("task_note_expand_${task.id}")
-                } else Modifier
-              )
-              .padding(horizontal = 10.dp, vertical = 6.dp)
-          ) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              verticalAlignment = if (isNoteExpanded) Alignment.Top else Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-              if (hasTextNote) {
-                Row(
-                  verticalAlignment = if (isNoteExpanded) Alignment.Top else Alignment.CenterVertically,
-                  modifier = Modifier.weight(1f)
-                ) {
-                  Icon(
-                    imageVector = Icons.Default.Notes,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                      .padding(top = if (isNoteExpanded) 2.dp else 0.dp)
-                      .size(14.dp)
-                  )
-                  Spacer(modifier = Modifier.width(6.dp))
-                  Text(
-                    text = if (isNoteExpanded) task.noteText else "Notes (tap to expand)",
-                    style = MaterialTheme.typography.bodySmall.copy(
-                      fontSize = 11.5.sp,
-                      lineHeight = 16.sp,
-                      fontWeight = if (isNoteExpanded) FontWeight.Normal else FontWeight.Medium
-                    ),
-                    color = if (isNoteExpanded) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = if (isNoteExpanded) Int.MAX_VALUE else 1,
-                    overflow = if (isNoteExpanded) TextOverflow.Clip else TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                  )
-                }
-              } else {
-                Spacer(modifier = Modifier.weight(1f))
+              .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                isNoteExpanded = false
               }
-
+              .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.SpaceBetween
+          ) {
+            if (hasTextNote) {
               Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                verticalAlignment = Alignment.Top,
+                modifier = Modifier.weight(1f)
               ) {
-                if (task.noteImageUri != null) {
-                  Box(
-                    modifier = Modifier
-                      .size(34.dp)
-                      .clip(RoundedCornerShape(6.dp))
-                      .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(6.dp))
-                      .clickable { showImageZoom = true }
-                  ) {
-                    AsyncImage(
-                      model = task.noteImageUri,
-                      contentDescription = "Thumbnail note image",
-                      contentScale = ContentScale.Crop,
-                      modifier = Modifier.matchParentSize()
-                    )
-                  }
-                }
-                if (hasTextNote) {
-                  Box(
-                    modifier = Modifier
-                      .minimumInteractiveComponentSize()
-                      .size(24.dp),
-                    contentAlignment = Alignment.Center
-                  ) {
-                    Icon(
-                      imageVector = if (isNoteExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                      contentDescription = if (isNoteExpanded) "Collapse task notes" else "Expand task notes",
-                      tint = MaterialTheme.colorScheme.primary,
-                      modifier = Modifier.size(18.dp)
-                    )
-                  }
-                }
+                Icon(
+                  imageVector = Icons.Default.Notes,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier
+                    .padding(top = 2.dp)
+                    .size(14.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                  text = task.noteText,
+                  style = MaterialTheme.typography.bodySmall.copy(
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp
+                  ),
+                  color = MaterialTheme.colorScheme.onSurface,
+                  maxLines = Int.MAX_VALUE,
+                  modifier = Modifier.weight(1f)
+                )
+              }
+            } else {
+              Spacer(modifier = Modifier.weight(1f))
+            }
+
+            if (task.noteImageUri != null) {
+              Spacer(modifier = Modifier.width(8.dp))
+              Box(
+                modifier = Modifier
+                  .size(40.dp)
+                  .clip(RoundedCornerShape(6.dp))
+                  .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(6.dp))
+                  .clickable { showImageZoom = true }
+              ) {
+                AsyncImage(
+                  model = task.noteImageUri,
+                  contentDescription = "Thumbnail note image",
+                  contentScale = ContentScale.Crop,
+                  modifier = Modifier.matchParentSize()
+                )
               }
             }
           }

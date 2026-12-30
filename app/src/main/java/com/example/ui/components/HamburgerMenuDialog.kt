@@ -97,6 +97,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import com.example.data.model.HabitTaskLog
 import androidx.compose.runtime.Composable
@@ -119,6 +120,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -1869,14 +1871,22 @@ private fun CalendarSyncFullScreenPage(
 
   Scaffold(
     topBar = {
-      CenterAlignedTopAppBar(
-        title = { Text("Calendar & Tasks Sync", fontWeight = FontWeight.Bold) },
+      TopAppBar(
+        title = {
+          Text(
+            "Calendar & Tasks Sync",
+            fontWeight = FontWeight.Bold,
+            fontSize = 18.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
+        },
         navigationIcon = {
           IconButton(onClick = onBack, modifier = Modifier.testTag("calendar_sync_back_btn")) {
             Icon(Icons.Default.ArrowBack, contentDescription = "Back")
           }
         },
-        colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent)
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
       )
     },
     containerColor = Color.Transparent
