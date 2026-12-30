@@ -110,6 +110,7 @@ fun NeetSectionView(
   onImportMcqQuestions: (List<McqQuestion>) -> Unit,
   onSaveMcqQuestion: (McqQuestion) -> Unit,
   onDeleteMcqQuestion: (McqQuestion) -> Unit,
+  onDeleteMcqQuestions: (List<McqQuestion>) -> Unit = { list -> list.forEach(onDeleteMcqQuestion) },
   onSavePausedMcqSession: (PausedMcqSession?) -> Unit,
   onCompleteMcqTest: (McqTestFinishResult) -> Unit,
   onDeleteMcqAttempt: (Long) -> Unit,
@@ -223,6 +224,7 @@ fun NeetSectionView(
           onImportQuestions = onImportMcqQuestions,
           onSaveQuestion = onSaveMcqQuestion,
           onDeleteQuestion = onDeleteMcqQuestion,
+          onDeleteQuestions = onDeleteMcqQuestions,
           onSavePausedSession = onSavePausedMcqSession,
           onCompleteTest = onCompleteMcqTest,
           onDeleteAttempt = onDeleteMcqAttempt

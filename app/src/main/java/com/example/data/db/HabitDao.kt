@@ -61,6 +61,12 @@ interface HabitDao {
   @Query("DELETE FROM habit_tasks WHERE isFromCalendar = 1")
   suspend fun deleteAllCalendarImportedTasks(): Int
 
+  @Query("SELECT * FROM habit_tasks WHERE isFromGoogleTasks = 1 AND isDeleted = 0")
+  suspend fun getGoogleTasksImportedDirect(): List<HabitTask>
+
+  @Query("DELETE FROM habit_tasks WHERE isFromGoogleTasks = 1")
+  suspend fun deleteAllGoogleTasksImported(): Int
+
   // Logs
   @Query("SELECT * FROM habit_task_logs WHERE date = :date")
   fun getLogsForDate(date: String): Flow<List<HabitTaskLog>>
@@ -177,6 +183,9 @@ interface HabitDao {
 
   @Query("DELETE FROM mcq_questions WHERE id = :id")
   suspend fun deleteMcqQuestionById(id: Long)
+
+  @Query("DELETE FROM mcq_questions WHERE id IN (:ids)")
+  suspend fun deleteMcqQuestionsByIds(ids: List<Long>): Int
 
   @Query("DELETE FROM mcq_questions")
   suspend fun clearAllMcqQuestions()

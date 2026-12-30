@@ -34,6 +34,12 @@ class ThemePreferences(context: Context) {
   private val _autoCalendarSync = MutableStateFlow(loadAutoCalendarSync())
   val autoCalendarSync: StateFlow<Boolean> = _autoCalendarSync.asStateFlow()
 
+  private val _autoGoogleTasksSync = MutableStateFlow(loadAutoGoogleTasksSync())
+  val autoGoogleTasksSync: StateFlow<Boolean> = _autoGoogleTasksSync.asStateFlow()
+
+  private val _lastGoogleTasksSyncAt = MutableStateFlow(loadLastGoogleTasksSyncAt())
+  val lastGoogleTasksSyncAt: StateFlow<Long> = _lastGoogleTasksSyncAt.asStateFlow()
+
   private val _isWakeWordEnabled = MutableStateFlow(loadWakeWordEnabled())
   val isWakeWordEnabled: StateFlow<Boolean> = _isWakeWordEnabled.asStateFlow()
 
@@ -79,6 +85,14 @@ class ThemePreferences(context: Context) {
 
   private fun loadAutoCalendarSync(): Boolean {
     return prefs.getBoolean(KEY_AUTO_CALENDAR_SYNC, false)
+  }
+
+  private fun loadAutoGoogleTasksSync(): Boolean {
+    return prefs.getBoolean(KEY_AUTO_GOOGLE_TASKS_SYNC, false)
+  }
+
+  private fun loadLastGoogleTasksSyncAt(): Long {
+    return prefs.getLong(KEY_LAST_GOOGLE_TASKS_SYNC_AT, 0L)
   }
 
   private fun loadWakeWordEnabled(): Boolean {
@@ -177,6 +191,16 @@ class ThemePreferences(context: Context) {
     _autoCalendarSync.value = enabled
   }
 
+  fun setAutoGoogleTasksSync(enabled: Boolean) {
+    prefs.edit().putBoolean(KEY_AUTO_GOOGLE_TASKS_SYNC, enabled).apply()
+    _autoGoogleTasksSync.value = enabled
+  }
+
+  fun setLastGoogleTasksSyncAt(millis: Long) {
+    prefs.edit().putLong(KEY_LAST_GOOGLE_TASKS_SYNC_AT, millis).apply()
+    _lastGoogleTasksSyncAt.value = millis
+  }
+
   fun setWakeWordEnabled(enabled: Boolean) {
     prefs.edit().putBoolean(KEY_WAKE_WORD_ENABLED, enabled).apply()
     _isWakeWordEnabled.value = enabled
@@ -206,6 +230,8 @@ class ThemePreferences(context: Context) {
     private const val KEY_AI_CHAT_DRAFT = "key_ai_chat_draft"
     private const val KEY_AI_MODE = "key_ai_execution_mode"
     private const val KEY_AUTO_CALENDAR_SYNC = "key_auto_calendar_sync"
+    private const val KEY_AUTO_GOOGLE_TASKS_SYNC = "key_auto_google_tasks_sync"
+    private const val KEY_LAST_GOOGLE_TASKS_SYNC_AT = "key_last_google_tasks_sync_at"
     private const val KEY_WAKE_WORD_ENABLED = "key_wake_word_enabled"
     private const val KEY_AUTO_LISTEN_ENABLED = "key_auto_listen_enabled"
     private const val KEY_REQUIRE_CONFIRMATION = "key_require_confirmation"

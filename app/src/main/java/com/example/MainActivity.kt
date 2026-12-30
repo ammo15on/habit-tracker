@@ -87,6 +87,11 @@ class MainActivity : ComponentActivity() {
     HabitViewModel.provideFactory(repo, themePrefs, goalPrefs, applicationContext)
   }
 
+  override fun onResume() {
+    super.onResume()
+    viewModel.syncGoogleTasksIfAutoEnabled(force = false)
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge(
       statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),

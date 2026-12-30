@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.DayRating
+import com.example.data.model.DayRatingAutoRules
+import com.example.data.model.EffectiveDayRating
 import com.example.data.model.HabitTask
 import com.example.data.model.HabitTaskLog
 import com.example.data.model.McqQuestion
@@ -28,6 +30,8 @@ import com.example.util.ChapterButtonItem
 import com.example.util.ChapterButtonPreferences
 import com.example.util.DateUtils
 import com.example.util.GoalPreferences
+import com.example.util.GoogleTasksSyncManager
+import com.example.util.McqDiagramStorage
 import com.example.util.NoteFolderPreferences
 import com.example.util.NoteMediaUtils
 import com.example.util.OnDeviceSubjectClassifier
@@ -240,6 +244,28 @@ class HabitViewModel(
       themePreferences.setAutoCalendarSync(enabled)
     } else {
       _fallbackAutoCalendarSync.value = enabled
+    }
+  }
+
+  private val _fallbackAutoGoogleTasksSync = MutableStateFlow(false)
+  val autoGoogleTasksSyncEnabled: StateFlow<Boolean> =
+    themePreferences?.autoGoogleTasksSync ?: _fallbackAutoGoogleTasksSync.asStateFlow()
+
+  private val _fallbackLastGoogleTasksSyncAt = MutableStateFlow(0L)
+  val lastGoogleTasksSyncAt: StateFlow<Long> =
+    themePreferences?.lastGoogleTasksSyncAt ?: _fallbackLastGoogleTasksSyncAt.asStateFlow()
+
+  @Volatile
+  private var isGoogleAutoSyncRunning = false
+
+  fun setAutoGoogleTasksSyncEnabled(enabled: Boolean) {
+    if (themePreferences != null) {
+      themePreferences.setAutoGoogleTasksSync(enabled)
+    } else {
+      _fallbackAutoGoogleTasksSync.value = enabled
+    }
+    if (enabled) {
+      syncGoogleTasksIfAutoEnabled(force = true)
     }
   }
 
@@ -506,6 +532,15 @@ class HabitViewModel(
           snapshotCache?.savePlannedTasks(plans)
           snapshotCache?.savePlanEvents(events)
         }
+    }
+
+    // Auto-sync Google Tasks to Tracker on launch and periodically while enabled
+    viewModelScope.launch(Dispatchers.IO) {
+      syncGoogleTasksIfAutoEnabled(force = false)
+      while (true) {
+        kotlinx.coroutines.delay(10L * 60L * 1000L)
+        syncGoogleTasksIfAutoEnabled(force = false)
+      }
     }
   }
 
@@ -809,18 +844,6 @@ class HabitViewModel(
     initialValue = emptyList()
   )
 
-  // Day Rating for selected date
-  val currentDayRating: StateFlow<RatingType?> = combine(
-    allRatingsFlow,
-    selectedDate
-  ) { ratings, date ->
-    ratings.find { it.date == date }?.ratingType
-  }.stateIn(
-    scope = viewModelScope,
-    started = SharingStarted.WhileSubscribed(5000),
-    initialValue = null
-  )
-
   // Total time spent today (includes running timer session)
   val totalTimeTodaySeconds: StateFlow<Long> = tasksForSelectedDate
     .map { tasks -> tasks.sumOf { it.timeSpentSeconds } }
@@ -828,6 +851,29 @@ class HabitViewModel(
       scope = viewModelScope,
       started = SharingStarted.Eagerly,
       initialValue = 0L
+    )
+
+  // Effective Day Rating for selected date: manual rating overrides auto (>4h Best, >1h Average)
+  val currentEffectiveDayRating: StateFlow<EffectiveDayRating> = combine(
+    allRatingsFlow,
+    selectedDate,
+    totalTimeTodaySeconds
+  ) { ratings, date, totalSecs ->
+    val manual = ratings.find { it.date == date }?.ratingType
+    DayRatingAutoRules.resolve(manual, totalSecs)
+  }.stateIn(
+    scope = viewModelScope,
+    started = SharingStarted.WhileSubscribed(5000),
+    initialValue = EffectiveDayRating(null, isAuto = false)
+  )
+
+  // Day Rating for selected date (resolved manual or automatic)
+  val currentDayRating: StateFlow<RatingType?> = currentEffectiveDayRating
+    .map { it.rating }
+    .stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5000),
+      initialValue = null
     )
 
   // Detail screen tab selection & Timeline cycle mode
@@ -899,19 +945,20 @@ class HabitViewModel(
     val list = mutableListOf<DaySummary>()
     var cur = today
     for (i in 0..29) {
-      val dayRatings = ratingsMap[cur]?.ratingType
+      val manualRating = ratingsMap[cur]?.ratingType
       val dayLogs = logsMap[cur] ?: emptyList()
       val dayOfWeekIdx = DateUtils.getDayOfWeekIndex(cur)
       val scheduledTasks = tasks.filter { it.isScheduledFor(cur, dayOfWeekIdx) }
       val totalTime = dayLogs.sumOf { it.timeSpentSeconds }
       val completedCount = dayLogs.count { it.isCompleted }
+      val resolvedRating = DayRatingAutoRules.resolve(manualRating, totalTime).rating
 
       list.add(
         DaySummary(
           date = cur,
           dayOfWeekAbbr = DateUtils.formatDayOfWeekAbbr(cur),
           dayOfWeekIndex = dayOfWeekIdx,
-          rating = dayRatings,
+          rating = resolvedRating,
           totalTimeSeconds = totalTime,
           completedTasksCount = completedCount,
           totalTasksCount = scheduledTasks.size
@@ -938,18 +985,19 @@ class HabitViewModel(
     val yearDays = DateUtils.getDaysInCurrentYear(currentYear)
 
     yearDays.map { dayDate ->
-      val dayRatings = ratingsMap[dayDate]?.ratingType
+      val manualRating = ratingsMap[dayDate]?.ratingType
       val dayLogs = logsMap[dayDate] ?: emptyList()
       val dayOfWeekIdx = DateUtils.getDayOfWeekIndex(dayDate)
       val scheduledTasks = tasks.filter { it.isScheduledFor(dayDate, dayOfWeekIdx) }
       val totalTime = dayLogs.sumOf { it.timeSpentSeconds }
       val completedCount = dayLogs.count { it.isCompleted }
+      val resolvedRating = DayRatingAutoRules.resolve(manualRating, totalTime).rating
 
       DaySummary(
         date = dayDate,
         dayOfWeekAbbr = DateUtils.formatDayOfWeekAbbr(dayDate),
         dayOfWeekIndex = dayOfWeekIdx,
-        rating = dayRatings,
+        rating = resolvedRating,
         totalTimeSeconds = totalTime,
         completedTasksCount = completedCount,
         totalTasksCount = scheduledTasks.size
@@ -977,17 +1025,18 @@ class HabitViewModel(
     for (w in 0..5) {
       val daysInWeek = DateUtils.getDaysInWeekForDate(anchorDate)
       val daySummaries = daysInWeek.map { dayDate ->
-        val dayRating = ratingsMap[dayDate]?.ratingType
+        val manualRating = ratingsMap[dayDate]?.ratingType
         val dayLogs = logsMap[dayDate] ?: emptyList()
         val dayOfWeekIdx = DateUtils.getDayOfWeekIndex(dayDate)
         val scheduledTasks = tasks.filter { it.isScheduledFor(dayDate, dayOfWeekIdx) }
+        val totalSecs = dayLogs.sumOf { it.timeSpentSeconds }
 
         DaySummary(
           date = dayDate,
           dayOfWeekAbbr = DateUtils.formatDayOfWeekAbbr(dayDate),
           dayOfWeekIndex = dayOfWeekIdx,
-          rating = dayRating,
-          totalTimeSeconds = dayLogs.sumOf { it.timeSpentSeconds },
+          rating = DayRatingAutoRules.resolve(manualRating, totalSecs).rating,
+          totalTimeSeconds = totalSecs,
           completedTasksCount = dayLogs.count { it.isCompleted },
           totalTasksCount = scheduledTasks.size
         )
@@ -1050,17 +1099,18 @@ class HabitViewModel(
       val daysInMonth = DateUtils.getDaysInCurrentMonth(ym)
 
       val daySummaries = daysInMonth.map { dayDate ->
-        val dayRating = ratingsMap[dayDate]?.ratingType
+        val manualRating = ratingsMap[dayDate]?.ratingType
         val dayLogs = logsMap[dayDate] ?: emptyList()
         val dayOfWeekIdx = DateUtils.getDayOfWeekIndex(dayDate)
         val scheduledTasks = tasks.filter { it.isScheduledFor(dayDate, dayOfWeekIdx) }
+        val totalSecs = dayLogs.sumOf { it.timeSpentSeconds }
 
         DaySummary(
           date = dayDate,
           dayOfWeekAbbr = DateUtils.formatDayOfWeekAbbr(dayDate),
           dayOfWeekIndex = dayOfWeekIdx,
-          rating = dayRating,
-          totalTimeSeconds = dayLogs.sumOf { it.timeSpentSeconds },
+          rating = DayRatingAutoRules.resolve(manualRating, totalSecs).rating,
+          totalTimeSeconds = totalSecs,
           completedTasksCount = dayLogs.count { it.isCompleted },
           totalTasksCount = scheduledTasks.size
         )
@@ -1200,7 +1250,7 @@ class HabitViewModel(
     effectiveLogsFlow,
     taskSubjectOverrides
   ) { tasks, logs, overrides ->
-    val userTasks = tasks.filter { !it.isFromCalendar }
+    val userTasks = tasks.filter { !it.isFromCalendar && !it.isFromGoogleTasks }
     val logsByTask = logs.groupBy { it.taskId }
     var physicsSecs = 0L
     var chemistrySecs = 0L
@@ -1246,7 +1296,7 @@ class HabitViewModel(
   ) { tasks, logs, overrides ->
     val logsByTask = logs.groupBy { it.taskId }
     tasks
-      .filter { !it.isFromCalendar }
+      .filter { !it.isFromCalendar && !it.isFromGoogleTasks }
       .map { task ->
         val taskLogs = logsByTask[task.id] ?: emptyList()
         val totalSecs = taskLogs.sumOf { it.timeSpentSeconds }
@@ -1282,7 +1332,7 @@ class HabitViewModel(
   )
 
   val userTasksCount: StateFlow<Int> = allTasksFlow
-    .map { list -> list.count { !it.isFromCalendar && !it.isDeleted } }
+    .map { list -> list.count { !it.isFromCalendar && !it.isFromGoogleTasks && !it.isDeleted } }
     .distinctUntilChanged()
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
@@ -1291,7 +1341,29 @@ class HabitViewModel(
     .distinctUntilChanged()
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
+  val importedGoogleTasksCount: StateFlow<Int> = allTasksFlow
+    .map { list -> list.count { it.isFromGoogleTasks && !it.isDeleted } }
+    .distinctUntilChanged()
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
   init {
+    // Clear any stale reminder notifications from completed or past-date tasks on startup
+    appContext?.let { ctx ->
+      viewModelScope.launch(Dispatchers.IO) {
+        try {
+          val today = DateUtils.today()
+          val allTasks = repository.allTasks.first()
+          val todayLogs = repository.getLogsForDate(today).first().associateBy { it.taskId }
+          val staleIds = allTasks.filter { t ->
+            t.isDeleted || t.isArchived ||
+              (t.targetDate != null && t.targetDate < today) ||
+              (todayLogs[t.id]?.isCompleted == true)
+          }.map { it.id }
+          AlarmScheduler.clearNotificationsForTaskIds(ctx, staleIds)
+        } catch (_: Exception) {}
+      }
+    }
+
     // Persist Timeline snapshots off main thread strictly after all analytics StateFlows are initialized
     viewModelScope.launch(Dispatchers.IO) {
       daysAnalytics
@@ -1677,17 +1749,25 @@ class HabitViewModel(
     viewModelScope.launch {
       repository.toggleTaskComplete(taskId, curDate)
 
+      // Check resulting completion state: cancel active notification/alarm immediately when completed
+      val logs = repository.getLogsForDate(curDate).first()
+      val isDone = logs.find { it.taskId == taskId }?.isCompleted ?: true
+      val task = repository.allTasks.first().find { it.id == taskId }
+      if (appContext != null && isDone) {
+        if (task?.targetDate != null && task.targetDate == curDate) {
+          AlarmScheduler.cancelTaskReminder(appContext, taskId)
+        } else {
+          AlarmScheduler.cancelNotificationOnly(appContext, taskId)
+        }
+      }
+
       // Sync completion with PlannedTask if one exists for curDate
-      val allTasks = allTasksFlow.stateIn(viewModelScope).value
-      val task = allTasks.find { it.id == taskId }
       if (task != null) {
-        val plans = repository.allPlannedTasks.stateIn(viewModelScope).value
+        val plans = repository.allPlannedTasks.first()
         val matchedPlan = plans.find {
           it.title.equals(task.name, ignoreCase = true) && it.date == curDate
         }
         if (matchedPlan != null) {
-          val logs = repository.getLogsForDate(curDate).stateIn(viewModelScope).value
-          val isDone = logs.find { it.taskId == taskId }?.isCompleted ?: true
           repository.updatePlannedTask(matchedPlan.copy(isCompleted = isDone))
         }
       }
@@ -1700,6 +1780,17 @@ class HabitViewModel(
     }
     viewModelScope.launch {
       repository.toggleTaskComplete(taskId, date)
+      if (appContext != null && taskId > 0L) {
+        val isDone = repository.getLogsForDate(date).first().find { it.taskId == taskId }?.isCompleted ?: true
+        if (isDone) {
+          val task = repository.allTasks.first().find { it.id == taskId }
+          if (task?.targetDate != null && task.targetDate == date) {
+            AlarmScheduler.cancelTaskReminder(appContext, taskId)
+          } else {
+            AlarmScheduler.cancelNotificationOnly(appContext, taskId)
+          }
+        }
+      }
     }
   }
 
@@ -2090,8 +2181,25 @@ class HabitViewModel(
   }
 
   fun deleteMcqQuestion(question: McqQuestion) {
+    deleteMcqQuestions(listOf(question))
+  }
+
+  fun deleteMcqQuestions(questions: List<McqQuestion>) {
+    if (questions.isEmpty()) return
     viewModelScope.launch(Dispatchers.IO) {
-      repository.deleteMcqQuestion(question)
+      val ids = questions.map { it.id }.filter { it > 0L }
+      val candidatePaths = questions.flatMap { listOf(it.diagramPath, it.sourcePagePath) }
+      if (ids.isNotEmpty()) {
+        repository.deleteMcqQuestionsByIds(ids)
+      } else {
+        questions.forEach { repository.deleteMcqQuestion(it) }
+      }
+      val remaining = repository.getAllMcqQuestionsDirect()
+      val remainingRefs = remaining
+        .flatMap { listOfNotNull(it.diagramPath, it.sourcePagePath) }
+        .filter { it.isNotBlank() }
+        .toSet()
+      McqDiagramStorage.deletePathsIfUnreferenced(candidatePaths, remainingRefs)
     }
   }
 
@@ -2298,6 +2406,7 @@ class HabitViewModel(
         put("uiOpacity", tp.uiOpacity.value.toDouble())
         put("textSizeScale", tp.textSizeScale.value.toDouble())
         put("autoCalendarSync", tp.autoCalendarSync.value)
+        put("autoGoogleTasksSync", tp.autoGoogleTasksSync.value)
       }
     }
     val goalObj = goalPreferences?.let { gp ->
@@ -2402,6 +2511,7 @@ class HabitViewModel(
       if (tp.has("uiOpacity")) setUiOpacity(tp.optDouble("uiOpacity", 0.85).toFloat())
       if (tp.has("textSizeScale")) setTextSizeScale(tp.optDouble("textSizeScale", 1.0).toFloat())
       if (tp.has("autoCalendarSync")) setAutoCalendarSyncEnabled(tp.optBoolean("autoCalendarSync", false))
+      if (tp.has("autoGoogleTasksSync")) setAutoGoogleTasksSyncEnabled(tp.optBoolean("autoGoogleTasksSync", false))
     }
 
     p.goalPrefs?.let { gp ->
@@ -2485,7 +2595,7 @@ class HabitViewModel(
     viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
       val context = appContext
       if (context != null) {
-        val userTasksOnly = repository.allTasks.first().filter { !it.isFromCalendar && !it.isDeleted }
+        val userTasksOnly = repository.allTasks.first().filter { !it.isFromCalendar && !it.isFromGoogleTasks && !it.isDeleted }
         val count = CalendarSyncUtil.syncAllTasksToDeviceCalendar(context, userTasksOnly)
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
           onResult(count)
@@ -2588,6 +2698,110 @@ class HabitViewModel(
         }
       } else {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { onResult(0) }
+      }
+    }
+  }
+
+  fun importGoogleTasks(onResult: (Result<Int>) -> Unit) {
+    viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+      val context = appContext
+      if (context == null) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+          onResult(Result.failure(IllegalStateException("App context unavailable.")))
+        }
+        return@launch
+      }
+      val fetchRes = GoogleTasksSyncManager.fetchAllOpenTasks(context)
+      if (fetchRes.isFailure) {
+        val err = fetchRes.exceptionOrNull() ?: Exception("Failed to fetch Google Tasks.")
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+          onResult(Result.failure(err))
+        }
+        return@launch
+      }
+      val fetched = fetchRes.getOrDefault(emptyList())
+      val existingTasks = repository.allTasks.first()
+      val existingIds = existingTasks.mapNotNull { it.googleTaskId }.toSet()
+      val toImport = GoogleTasksSyncManager.filterNewTasks(fetched, existingIds)
+      var importedCount = 0
+      val fallbackDate = DateUtils.today()
+      for (item in toImport) {
+        val noteBuilder = buildString {
+          append("Google Tasks (${item.listTitle})")
+          if (item.notes.isNotBlank()) {
+            append("\n")
+            append(item.notes)
+          }
+        }
+        repository.insertTask(
+          name = item.title,
+          targetDate = item.dueDate ?: fallbackDate,
+          noteText = noteBuilder,
+          isFromGoogleTasks = true,
+          googleTaskId = item.googleTaskId
+        )
+        importedCount++
+      }
+      val syncedNow = System.currentTimeMillis()
+      if (themePreferences != null) {
+        themePreferences.setLastGoogleTasksSyncAt(syncedNow)
+      } else {
+        _fallbackLastGoogleTasksSyncAt.value = syncedNow
+      }
+      kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+        onResult(Result.success(importedCount))
+      }
+    }
+  }
+
+  /**
+   * Silently pulls open Google Tasks into the Tracker when auto-sync is enabled and Google is connected.
+   * Throttled to once per minute unless [force] is true.
+   */
+  fun syncGoogleTasksIfAutoEnabled(force: Boolean = false) {
+    if (!autoGoogleTasksSyncEnabled.value) return
+    val context = appContext ?: return
+    if (GoogleTasksSyncManager.getConnectedAccount(context) == null) return
+    if (isGoogleAutoSyncRunning) return
+    val elapsed = System.currentTimeMillis() - lastGoogleTasksSyncAt.value
+    if (!force && lastGoogleTasksSyncAt.value > 0L && elapsed < 60_000L) return
+
+    isGoogleAutoSyncRunning = true
+    importGoogleTasks {
+      isGoogleAutoSyncRunning = false
+    }
+  }
+
+  fun removeAllImportedGoogleTasks(onResult: (Int) -> Unit) {
+    viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+      val flagged = repository.getGoogleTasksImportedDirect()
+      val removedCount = repository.deleteAllGoogleTasksImported()
+      if (appContext != null) {
+        AlarmScheduler.clearNotificationsForTaskIds(appContext, flagged.map { it.id })
+      }
+      val removedKeys = flagged.mapNotNull { t ->
+        t.targetDate?.let { t.name.trim().lowercase(Locale.US) to it }
+      }.toSet()
+      if (removedKeys.isNotEmpty()) {
+        val planned = repository.allPlannedTasks.first()
+        for (p in planned) {
+          val key = p.title.trim().lowercase(Locale.US) to p.date
+          if (removedKeys.contains(key)) {
+            repository.deletePlannedTaskById(p.id)
+          }
+        }
+      }
+      kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+        onResult(removedCount)
+      }
+    }
+  }
+
+  fun disconnectGoogleTasks(onDone: () -> Unit) {
+    viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+      appContext?.let { GoogleTasksSyncManager.disconnect(it) }
+      kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+        onDone()
       }
     }
   }

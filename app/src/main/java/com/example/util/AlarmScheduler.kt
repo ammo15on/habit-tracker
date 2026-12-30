@@ -1,6 +1,7 @@
 package com.example.util
 
 import android.app.AlarmManager
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -8,6 +9,8 @@ import android.os.Build
 import java.util.Calendar
 
 object AlarmScheduler {
+  fun notificationIdForTask(taskId: Long): Int = (1000L + taskId).toInt()
+
   fun scheduleTaskReminder(context: Context, taskId: Long, taskName: String, timeStr: String) {
     try {
       val parts = timeStr.split(":")
@@ -61,6 +64,19 @@ object AlarmScheduler {
     }
   }
 
+  /**
+   * Dismisses the currently displayed task reminder notification (if any) from the shade.
+   */
+  fun cancelNotificationOnly(context: Context, taskId: Long) {
+    try {
+      val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+      nm?.cancel(notificationIdForTask(taskId))
+    } catch (_: Exception) {}
+  }
+
+  /**
+   * Cancels both any scheduled AlarmManager broadcast AND any active notification in the shade.
+   */
   fun cancelTaskReminder(context: Context, taskId: Long) {
     try {
       val intent = Intent(context, TaskAlarmReceiver::class.java)
@@ -75,6 +91,11 @@ object AlarmScheduler {
         alarmManager?.cancel(pendingIntent)
       }
     } catch (_: Exception) {}
+    cancelNotificationOnly(context, taskId)
+  }
+
+  fun clearNotificationsForTaskIds(context: Context, taskIds: Collection<Long>) {
+    taskIds.forEach { cancelNotificationOnly(context, it) }
   }
 
   fun scheduleAlarm(context: Context, task: com.example.data.model.HabitTask) {

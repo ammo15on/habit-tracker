@@ -1,13 +1,14 @@
-# Habit & Study Tracker (Android) - v8.2
+# Habit & Study Tracker (Android) - v8.3
 
-A modern, offline-first Android application built with **Kotlin** and **Jetpack Compose (Material Design 3)** for daily habit tracking, NEET preparation schedules, a swipe-down 24-hour zoomable timeline, interactive time tracking, syllabus completion with toggle-and-counter chips, an offline NEET Questions & interactive MCQ test system with column-accurate OCR, diagram/table cropping & chapter segregation, home screen widgets, enhanced offline On-Device AI insights with 5/10/15-year weightage trends, an offline OCR Test Prep Planner, organized study notes with fuzzy search & highlighting, and productivity analytics.
+A modern, offline-first Android application built with **Kotlin** and **Jetpack Compose (Material Design 3)** for daily habit tracking, NEET preparation schedules, a swipe-down 24-hour zoomable timeline, interactive time tracking, syllabus completion with toggle-and-counter chips, an offline NEET Questions & interactive MCQ test system with column-accurate OCR, whole-page toggle & diagram/table cropping, chapter segregation, official Google Tasks OAuth sync with auto-sync, automatic day ratings, home screen widgets, enhanced offline On-Device AI insights with 5/10/15-year weightage trends, an offline OCR Test Prep Planner, organized study notes with fuzzy search & highlighting, and productivity analytics.
 
 ---
 
-## 📱 Pre-Built APKs (v8.2 & Version History)
+## 📱 Pre-Built APKs (v8.3 & Version History)
 
 The compiled Android application packages are available directly in the repository, preserving all historical releases:
-- **v8.2 Latest Release (Column-Accurate OCR & Diagram/Table Cropper, Single-Chapter Header Lock, Auto/Manual Segregation, Move Question(s) Between Chapters & Aspect-Preserving Visuals)**: [`apk/habit-tracker-v8.2.apk`](apk/habit-tracker-v8.2.apk)
+- **v8.3 Latest Release (Full-Page Toggle for Visual/Match/A-R Questions, Bulk Select & Delete, Google Tasks OAuth & Auto-Sync, Auto Day Rating, Completed Notification Fix & Full-Width Tracker Titles with Expandable Notes)**: [`apk/habit-tracker-v8.3.apk`](apk/habit-tracker-v8.3.apk)
+- **v8.2 Release (Column-Accurate OCR & Diagram/Table Cropper, Single-Chapter Header Lock, Auto/Manual Segregation, Move Question(s) Between Chapters & Aspect-Preserving Visuals)**: [`apk/habit-tracker-v8.2.apk`](apk/habit-tracker-v8.2.apk)
 - **v8.1 Release (NEET Questions & Interactive MCQ Test System, App-Matched Transparent Glass Theme, Event Subtask Timer Crash Fix, 24h Auto-Scheduling, Clean Task Titles & Notes, Timeline Zoom Toolbar Fix)**: [`apk/habit-tracker-v8.1.apk`](apk/habit-tracker-v8.1.apk)
 - **v8.0 Release (Timer Sync Fix, Toggle+Counter Chips, Swipe-Down 24h Zoomable Timeline, 5/10/15Y NEET Weightage & Aesthetic Offline Test Prep Planner)**: [`apk/habit-tracker-v8.0.apk`](apk/habit-tracker-v8.0.apk)
 - **v7.9 Release (Calendar Sync Separation, Offline AI Analysis Sheet, Multi-Line Notification, Unified Hamburger, Larger Tab Headings & Notes Fuzzy Search)**: [`apk/habit-tracker-v7.9.apk`](apk/habit-tracker-v7.9.apk)
@@ -35,7 +36,29 @@ The compiled Android application packages are available directly in the reposito
 - **Debug/Signed APK Output**: `app/build/outputs/apk/debug/app-debug.apk`
 - **Compatibility**: Android 7.0+ (API level 24+)
 - **Architecture**: Universal APK
-- **Version**: `8.2` (Version Code 26)
+- **Version**: `8.3` (Version Code 27)
+
+---
+
+## 🚀 Release v8.3 - Whole-Page Question Toggle, Bulk Delete, Google Tasks Auto-Sync, Auto Day Ratings & Tracker Polish
+
+Built as the successor to **v8.2** with updated **v8.3** version badge in Settings & Hub:
+
+### 1. Whole-Page View Toggle & Safe Bulk Delete in NEET Questions
+- **Cropped / Full Page Toggle**: Questions containing a **table**, **diagram/image**, **Match-the-Column**, or **Assertion-Reason / Statement-I/II** block now preserve their full source page (Room DB **v21** `sourcePagePath` & `showWholePage`) with a one-tap **Cropped / Full Page** toggle across Import Review, Chapter Editor, and Test Mode.
+- **Select All & Custom Multi-Delete**: Added **Select** mode inside the Chapter Editor with **Select All / Clear All**, per-question checkboxes, and a confirmed **Delete (N)** action that uses reference-counted cleanup so shared source page images remain intact for surviving questions.
+
+### 2. Calendar & Google Tasks Sync (with Auto-Sync)
+- **Official Google Sign-In OAuth Integration**: Renamed the menu entry to **Calendar & Google Tasks Sync** (**Calendar & Tasks Sync** header) and added a dedicated **Google Tasks Sync** glass card using Google OAuth (`tasks.readonly`) to connect/disconnect, import open Google Tasks, and remove them separately from Phone Calendar events and AI Task Allocations.
+- **Auto-Sync with Tracker**: Added a persisted **Auto-Sync with Tracker** switch (with last-synced timestamp) that silently imports new open Google Tasks on launch, app resume, toggle-on, right after sign-in, and every 10 minutes while open.
+
+### 3. Automatic Day Rating & Completed Notification Fix
+- **Auto Day Rating (>4h / >1h)**: Days automatically rate as **Best** (`> 4 hours`) or **Average** (`> 1 hour`) with an **AUTO** indicator badge. Manual user ratings always take priority, and days `≤ 1 hour` stay unrated.
+- **No More Stale Task Notifications**: Dismisses active reminders immediately upon marking a task complete, cancels both alarm broadcasts and posted notifications on deletion/cancel, validates live DB status inside `TaskAlarmReceiver`, and sweeps stale notifications on startup.
+
+### 4. Tracker Task Readability & Expandable Notes
+- **Full Task Names**: Reduced task title size (`13.5.sp`) and removed ellipsis truncation with `Goal:` and `Google Task` pills moved below the title so long task names read completely.
+- **Expandable Task Notes**: Tasks with text notes now display a compact collapsible bar with an expand/collapse arrow to reveal or hide full notes inline.
 
 ---
 
@@ -398,7 +421,8 @@ Built on the stable **v7.5** baseline with updated **v7.7** version badge in Set
 - **UI Framework**: Jetpack Compose with Material Design 3 (M3)
 - **Programming Language**: Kotlin (100%)
 - **Architecture**: MVVM (Model-View-ViewModel) + Repository Pattern
-- **Local Persistence**: Jetpack Room Database (SQLite) v19 (non-destructive migrations v1 → v19)
+- **Local Persistence**: Jetpack Room Database (SQLite) v21 (non-destructive migrations v1 → v21)
+- **Cloud Task Sync**: Official Google Sign-In OAuth + Google Tasks REST v1 (`tasks.readonly`, optional)
 - **On-Device OCR**: ML Kit Latin Text Recognition + Android `PdfRenderer` (100% offline)
 - **Background Processing**: Android Foreground Service (`TimerForegroundService`)
 - **State Management**: StateFlow & `collectAsStateWithLifecycle`
@@ -413,7 +437,8 @@ Built on the stable **v7.5** baseline with updated **v7.7** version badge in Set
 
 ```
 ├── apk/
-│   ├── habit-tracker-v8.2.apk    # Latest v8.2 APK release
+│   ├── habit-tracker-v8.3.apk    # Latest v8.3 APK release
+│   ├── habit-tracker-v8.2.apk    # Historical v8.2 APK
 │   ├── habit-tracker-v8.1.apk    # Historical v8.1 APK
 │   ├── habit-tracker-v8.0.apk    # Historical v8.0 APK
 │   ├── habit-tracker-v7.9.apk    # Historical v7.9 APK

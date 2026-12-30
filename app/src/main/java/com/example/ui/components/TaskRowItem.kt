@@ -1,12 +1,15 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,6 +25,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notes
 import androidx.compose.material.icons.filled.Pause
@@ -38,6 +43,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +69,7 @@ import com.example.ui.TaskItemUiState
 import com.example.ui.theme.RatingBestGreen
 import com.example.util.DateUtils
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TaskRowItem(
   taskUiState: TaskItemUiState,
@@ -84,6 +91,7 @@ fun TaskRowItem(
 
   var showMenu by remember { mutableStateOf(false) }
   var showImageZoom by remember { mutableStateOf(false) }
+  var isNoteExpanded by remember(task.id) { mutableStateOf(false) }
 
   val cardBgColor by animateColorAsState(
     targetValue = when {
@@ -119,27 +127,31 @@ fun TaskRowItem(
         )
         .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
-      Column(modifier = Modifier.fillMaxWidth()) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .animateContentSize()
+      ) {
         Row(
           modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween
         ) {
-          // Left Column: Task Name & Time Spent + Target Indicator
+          // Left Column: Full Task Name (smaller, unwrapped) & Time Spent + Target Indicator
           Column(
             modifier = Modifier
               .weight(1f)
               .padding(end = 8.dp)
           ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.Top) {
               if (task.isDefault) {
                 Icon(
                   imageVector = Icons.Default.Star,
                   contentDescription = "Default Task",
                   tint = Color(0xFFF59E0B),
                   modifier = Modifier
-                    .size(16.dp)
-                    .padding(end = 2.dp)
+                    .padding(top = 2.dp, end = 4.dp)
+                    .size(14.dp)
                 )
               }
 
@@ -147,7 +159,8 @@ fun TaskRowItem(
                 text = task.name,
                 style = MaterialTheme.typography.titleMedium.copy(
                   fontWeight = FontWeight.SemiBold,
-                  fontSize = 16.sp,
+                  fontSize = 13.5.sp,
+                  lineHeight = 17.5.sp,
                   textDecoration = if (isCompleted) TextDecoration.LineThrough else TextDecoration.None
                 ),
                 color = if (isCompleted) {
@@ -155,13 +168,39 @@ fun TaskRowItem(
                 } else {
                   MaterialTheme.colorScheme.onSurface
                 },
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
+                maxLines = Int.MAX_VALUE,
+                modifier = Modifier.fillMaxWidth()
               )
+            }
+
+            Spacer(modifier = Modifier.height(5.dp))
+
+            // Time spent ticker, Goal badge & Excess time in RED if exceeded
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+              Box(
+                modifier = Modifier
+                  .clip(RoundedCornerShape(6.dp))
+                  .background(
+                    if (isRunning) RatingBestGreen.copy(alpha = 0.2f)
+                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                  )
+                  .padding(horizontal = 8.dp, vertical = 2.dp)
+              ) {
+                Text(
+                  text = DateUtils.formatTime(taskUiState.timeSpentSeconds),
+                  style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp
+                  ),
+                  color = if (isRunning) RatingBestGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+              }
 
               if (hasTarget) {
-                Spacer(modifier = Modifier.width(6.dp))
                 Box(
                   modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
@@ -178,33 +217,23 @@ fun TaskRowItem(
                   )
                 }
               }
-            }
 
-            Spacer(modifier = Modifier.height(4.dp))
-
-            // Time spent ticker & Excess time in RED if exceeded
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-              Box(
-                modifier = Modifier
-                  .clip(RoundedCornerShape(6.dp))
-                  .background(
-                    if (isRunning) RatingBestGreen.copy(alpha = 0.2f)
-                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+              if (task.isFromGoogleTasks) {
+                Box(
+                  modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                  Text(
+                    text = "Google Task",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                      fontSize = 9.5.sp,
+                      fontWeight = FontWeight.SemiBold,
+                      color = MaterialTheme.colorScheme.secondary
+                    )
                   )
-                  .padding(horizontal = 8.dp, vertical = 2.dp)
-              ) {
-                Text(
-                  text = DateUtils.formatTime(taskUiState.timeSpentSeconds),
-                  style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 13.sp
-                  ),
-                  color = if (isRunning) RatingBestGreen else MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                }
               }
 
               // If taking more time than timer, show excess time in RED
@@ -229,7 +258,7 @@ fun TaskRowItem(
                       style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
+                        fontSize = 10.5.sp,
                         color = Color(0xFFBE123C)
                       )
                     )
@@ -242,7 +271,7 @@ fun TaskRowItem(
                   text = "Tracking...",
                   style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp
+                    fontSize = 10.5.sp
                   ),
                   color = RatingBestGreen
                 )
@@ -369,56 +398,99 @@ fun TaskRowItem(
           }
         }
 
-        // Note section: Text Note and/or Image Note thumbnail (Transparent Glass)
-        if (task.noteText.isNotBlank() || task.noteImageUri != null) {
+        // Note section: Expandable Text Note and/or Image Note thumbnail (Transparent Glass)
+        val hasTextNote = task.noteText.isNotBlank()
+        if (hasTextNote || task.noteImageUri != null) {
           Spacer(modifier = Modifier.height(8.dp))
-          Row(
+          Column(
             modifier = Modifier
               .fillMaxWidth()
               .clip(RoundedCornerShape(8.dp))
               .background(Color.White.copy(alpha = 0.06f))
               .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(8.dp))
-              .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+              .then(
+                if (hasTextNote) {
+                  Modifier
+                    .clickable {
+                      haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                      isNoteExpanded = !isNoteExpanded
+                    }
+                    .testTag("task_note_expand_${task.id}")
+                } else Modifier
+              )
+              .padding(horizontal = 10.dp, vertical = 6.dp)
           ) {
-            if (task.noteText.isNotBlank()) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = if (isNoteExpanded) Alignment.Top else Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+              if (hasTextNote) {
+                Row(
+                  verticalAlignment = if (isNoteExpanded) Alignment.Top else Alignment.CenterVertically,
+                  modifier = Modifier.weight(1f)
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.Notes,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                      .padding(top = if (isNoteExpanded) 2.dp else 0.dp)
+                      .size(14.dp)
+                  )
+                  Spacer(modifier = Modifier.width(6.dp))
+                  Text(
+                    text = if (isNoteExpanded) task.noteText else "Notes (tap to expand)",
+                    style = MaterialTheme.typography.bodySmall.copy(
+                      fontSize = 11.5.sp,
+                      lineHeight = 16.sp,
+                      fontWeight = if (isNoteExpanded) FontWeight.Normal else FontWeight.Medium
+                    ),
+                    color = if (isNoteExpanded) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (isNoteExpanded) Int.MAX_VALUE else 1,
+                    overflow = if (isNoteExpanded) TextOverflow.Clip else TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                  )
+                }
+              } else {
+                Spacer(modifier = Modifier.weight(1f))
+              }
+
               Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f, fill = false)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
               ) {
-                Icon(
-                  imageVector = Icons.Default.Notes,
-                  contentDescription = null,
-                  tint = MaterialTheme.colorScheme.primary,
-                  modifier = Modifier.size(14.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                  text = task.noteText,
-                  style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  maxLines = 2,
-                  overflow = TextOverflow.Ellipsis
-                )
-              }
-            }
-
-            if (task.noteImageUri != null) {
-              Spacer(modifier = Modifier.width(8.dp))
-              Box(
-                modifier = Modifier
-                  .size(34.dp)
-                  .clip(RoundedCornerShape(6.dp))
-                  .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(6.dp))
-                  .clickable { showImageZoom = true }
-              ) {
-                AsyncImage(
-                  model = task.noteImageUri,
-                  contentDescription = "Thumbnail note image",
-                  contentScale = ContentScale.Crop,
-                  modifier = Modifier.matchParentSize()
-                )
+                if (task.noteImageUri != null) {
+                  Box(
+                    modifier = Modifier
+                      .size(34.dp)
+                      .clip(RoundedCornerShape(6.dp))
+                      .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(6.dp))
+                      .clickable { showImageZoom = true }
+                  ) {
+                    AsyncImage(
+                      model = task.noteImageUri,
+                      contentDescription = "Thumbnail note image",
+                      contentScale = ContentScale.Crop,
+                      modifier = Modifier.matchParentSize()
+                    )
+                  }
+                }
+                if (hasTextNote) {
+                  Box(
+                    modifier = Modifier
+                      .minimumInteractiveComponentSize()
+                      .size(24.dp),
+                    contentAlignment = Alignment.Center
+                  ) {
+                    Icon(
+                      imageVector = if (isNoteExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                      contentDescription = if (isNoteExpanded) "Collapse task notes" else "Expand task notes",
+                      tint = MaterialTheme.colorScheme.primary,
+                      modifier = Modifier.size(18.dp)
+                    )
+                  }
+                }
               }
             }
           }

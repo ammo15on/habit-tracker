@@ -66,11 +66,16 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.TaskAlt
 import androidx.core.content.FileProvider
+import com.example.util.GoogleTasksSyncManager
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -89,6 +94,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
@@ -260,7 +266,7 @@ private fun HamburgerMainMenuScreen(
                 .padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
               Text(
-                "v8.2",
+                "v8.3",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
@@ -343,9 +349,9 @@ private fun HamburgerMainMenuScreen(
       }
       item {
         HamburgerRowCard(
-          icon = Icons.Default.CalendarToday,
-          title = "Calendar Sync Management",
-          subtitle = "Two-way sync with phone calendar, bulk sync & remove",
+          icon = Icons.Default.Sync,
+          title = "Calendar & Google Tasks Sync",
+          subtitle = "Phone calendar sync, Google Tasks auto-sync & cleanup",
           onClick = { onNavigate(HamburgerPage.CALENDAR_SYNC) },
           tag = "nav_calendar_sync_btn"
         )
@@ -1814,15 +1820,57 @@ private fun CalendarSyncFullScreenPage(
   viewModel: HabitViewModel,
   onBack: () -> Unit
 ) {
+  val context = LocalContext.current
   var statusMessage by remember { mutableStateOf("Manage two-way sync between your app tasks and device phone calendar. Imported phone events are kept separate from AI Task Allocations.") }
   var isProcessing by remember { mutableStateOf(false) }
   val userTasksCount by viewModel.userTasksCount.collectAsStateWithLifecycle()
   val importedCalendarCount by viewModel.importedCalendarTasksCount.collectAsStateWithLifecycle()
 
+  val importedGoogleTasksCount by viewModel.importedGoogleTasksCount.collectAsStateWithLifecycle()
+  val autoGoogleTasksSync by viewModel.autoGoogleTasksSyncEnabled.collectAsStateWithLifecycle()
+  val lastGoogleTasksSyncAt by viewModel.lastGoogleTasksSyncAt.collectAsStateWithLifecycle()
+  var connectedGoogleEmail by remember { mutableStateOf(GoogleTasksSyncManager.getConnectedEmail(context)) }
+  var googleStatusMessage by remember { mutableStateOf("Connect with Google to import your open Google Tasks into Tracker. Imported tasks stay separate from Phone Calendar and AI Task Allocations.") }
+  var isGoogleBusy by remember { mutableStateOf(false) }
+
+  val lastSyncLabel = remember(lastGoogleTasksSyncAt) {
+    if (lastGoogleTasksSyncAt > 0L) {
+      val fmt = java.text.SimpleDateFormat("MMM d, h:mm a", java.util.Locale.getDefault())
+      "Last synced: ${fmt.format(java.util.Date(lastGoogleTasksSyncAt))}"
+    } else {
+      "Not synced yet"
+    }
+  }
+
+  val googleSignInLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.StartActivityForResult()
+  ) { result ->
+    val signInRes = GoogleTasksSyncManager.handleSignInResult(result.data)
+    signInRes.onSuccess { account ->
+      connectedGoogleEmail = account.email
+      if (autoGoogleTasksSync) {
+        isGoogleBusy = true
+        googleStatusMessage = "Connected as ${account.email ?: "Google user"}. Auto-syncing tasks..."
+        viewModel.importGoogleTasks { res ->
+          res.onSuccess { count ->
+            googleStatusMessage = "Connected & synced $count new Google Task(s) to Tracker."
+          }.onFailure { err ->
+            googleStatusMessage = err.message ?: "Connected, but initial auto-sync failed."
+          }
+          isGoogleBusy = false
+        }
+      } else {
+        googleStatusMessage = "Connected as ${account.email ?: "Google user"}. Tap Import or enable Auto-Sync."
+      }
+    }.onFailure { err ->
+      googleStatusMessage = err.message ?: "Google Sign-In cancelled or failed."
+    }
+  }
+
   Scaffold(
     topBar = {
       CenterAlignedTopAppBar(
-        title = { Text("Calendar Sync Management", fontWeight = FontWeight.Bold) },
+        title = { Text("Calendar & Tasks Sync", fontWeight = FontWeight.Bold) },
         navigationIcon = {
           IconButton(onClick = onBack, modifier = Modifier.testTag("calendar_sync_back_btn")) {
             Icon(Icons.Default.ArrowBack, contentDescription = "Back")
@@ -1975,6 +2023,238 @@ private fun CalendarSyncFullScreenPage(
         Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
         Spacer(modifier = Modifier.width(8.dp))
         Text("Remove Imported Calendar Tasks from App", color = MaterialTheme.colorScheme.error)
+      }
+
+      Spacer(modifier = Modifier.height(10.dp))
+
+      // Google Tasks Official OAuth Sync Section
+      Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
+      ) {
+        Column(
+          modifier = Modifier.padding(16.dp),
+          verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier.weight(1f)
+            ) {
+              Icon(Icons.Default.TaskAlt, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+              Spacer(modifier = Modifier.width(10.dp))
+              Text("Google Tasks Sync", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
+            Surface(
+              shape = RoundedCornerShape(10.dp),
+              color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+            ) {
+              Text(
+                text = "$importedGoogleTasksCount imported",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+              )
+            }
+          }
+
+          Text(
+            text = googleStatusMessage,
+            fontSize = 12.5.sp,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+          )
+
+          Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = Color.Transparent,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                  val next = !autoGoogleTasksSync
+                  viewModel.setAutoGoogleTasksSyncEnabled(next)
+                  googleStatusMessage = if (next) {
+                    if (!connectedGoogleEmail.isNullOrBlank()) {
+                      "Auto-sync enabled. Syncing Google Tasks with Tracker..."
+                    } else {
+                      "Auto-sync enabled. Connect your Google account to start syncing."
+                    }
+                  } else {
+                    "Auto-sync paused. You can still import manually anytime."
+                  }
+                }
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+              Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.Sync,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                  )
+                  Text(
+                    text = "Auto-Sync with Tracker",
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                  )
+                }
+                Text(
+                  text = "Imports new Google Tasks on app open & every 10 min • $lastSyncLabel",
+                  fontSize = 11.sp,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+              }
+              Switch(
+                checked = autoGoogleTasksSync,
+                onCheckedChange = { enabled ->
+                  viewModel.setAutoGoogleTasksSyncEnabled(enabled)
+                  googleStatusMessage = if (enabled) {
+                    if (!connectedGoogleEmail.isNullOrBlank()) {
+                      "Auto-sync enabled. Syncing Google Tasks with Tracker..."
+                    } else {
+                      "Auto-sync enabled. Connect your Google account to start syncing."
+                    }
+                  } else {
+                    "Auto-sync paused. You can still import manually anytime."
+                  }
+                },
+                modifier = Modifier.testTag("google_tasks_autosync_switch")
+              )
+            }
+          }
+
+          if (!connectedGoogleEmail.isNullOrBlank()) {
+            Surface(
+              shape = RoundedCornerShape(10.dp),
+              color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+              ) {
+                Icon(Icons.Default.AccountCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                Text(
+                  text = connectedGoogleEmail ?: "",
+                  fontSize = 12.5.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  color = MaterialTheme.colorScheme.onSurface,
+                  maxLines = 1,
+                  modifier = Modifier.weight(1f)
+                )
+              }
+            }
+          }
+
+          if (connectedGoogleEmail.isNullOrBlank()) {
+            Button(
+              onClick = { googleSignInLauncher.launch(GoogleTasksSyncManager.getSignInIntent(context)) },
+              enabled = !isGoogleBusy,
+              modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("google_tasks_connect_btn"),
+              shape = RoundedCornerShape(14.dp)
+            ) {
+              Icon(Icons.Default.AccountCircle, contentDescription = null)
+              Spacer(modifier = Modifier.width(8.dp))
+              Text("Connect Google Account")
+            }
+          } else {
+            OutlinedButton(
+              onClick = {
+                isGoogleBusy = true
+                viewModel.disconnectGoogleTasks {
+                  connectedGoogleEmail = null
+                  googleStatusMessage = "Disconnected Google account. Imported tasks remain until removed."
+                  isGoogleBusy = false
+                }
+              },
+              enabled = !isGoogleBusy,
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+              modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("google_tasks_disconnect_btn"),
+              shape = RoundedCornerShape(14.dp)
+            ) {
+              Icon(Icons.Default.LinkOff, contentDescription = null)
+              Spacer(modifier = Modifier.width(8.dp))
+              Text("Disconnect Google Account")
+            }
+          }
+
+          Button(
+            onClick = {
+              isGoogleBusy = true
+              viewModel.importGoogleTasks { result ->
+                result.onSuccess { count ->
+                  googleStatusMessage = if (count > 0) {
+                    "Imported $count new Google Task(s). Excluded from AI Task Allocations."
+                  } else {
+                    "All open Google Tasks are already imported."
+                  }
+                }.onFailure { err ->
+                  googleStatusMessage = err.message ?: "Could not import Google Tasks."
+                }
+                isGoogleBusy = false
+              }
+            },
+            enabled = !isGoogleBusy && !connectedGoogleEmail.isNullOrBlank(),
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+            modifier = Modifier
+              .fillMaxWidth()
+              .heightIn(min = 48.dp)
+              .testTag("google_tasks_import_btn"),
+            shape = RoundedCornerShape(14.dp)
+          ) {
+            Icon(Icons.Default.FileDownload, contentDescription = null)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Import Google Tasks to App")
+          }
+
+          OutlinedButton(
+            onClick = {
+              isGoogleBusy = true
+              viewModel.removeAllImportedGoogleTasks { count ->
+                googleStatusMessage = "Removed $count imported Google Task(s) from Tracker, Planner & Analytics."
+                isGoogleBusy = false
+              }
+            },
+            enabled = !isGoogleBusy && importedGoogleTasksCount > 0,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
+            modifier = Modifier
+              .fillMaxWidth()
+              .heightIn(min = 48.dp)
+              .testTag("google_tasks_remove_btn"),
+            shape = RoundedCornerShape(14.dp)
+          ) {
+            Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Remove Imported Google Tasks from App", color = MaterialTheme.colorScheme.error)
+          }
+        }
       }
     }
   }

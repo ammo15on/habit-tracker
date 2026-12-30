@@ -9,12 +9,57 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import com.example.MainActivity
+import com.example.data.db.AppDatabase
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class TaskAlarmReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     val taskName = intent.getStringExtra("task_name") ?: "Study & Habit Task"
     val taskId = intent.getLongExtra("task_id", 0L)
 
+    val pendingResult = goAsync()
+    CoroutineScope(Dispatchers.IO).launch {
+      try {
+        val today = DateUtils.today()
+        val shouldNotify = if (taskId > 0L) {
+          val dao = AppDatabase.getDatabase(context).habitDao()
+          val task = dao.getTaskById(taskId)
+          if (task == null || task.isDeleted || task.isArchived) {
+            AlarmScheduler.cancelTaskReminder(context, taskId)
+            false
+          } else if (task.targetDate != null && task.targetDate != today) {
+            // Single-date task whose target date is not today (e.g. stale previous day)
+            if (task.targetDate < today) {
+              AlarmScheduler.cancelTaskReminder(context, taskId)
+            }
+            false
+          } else {
+            val todayLog = dao.getLog(taskId, today)
+            if (todayLog?.isCompleted == true) {
+              AlarmScheduler.cancelNotificationOnly(context, taskId)
+              false
+            } else {
+              true
+            }
+          }
+        } else {
+          true
+        }
+
+        if (shouldNotify) {
+          showReminderNotification(context, taskId, taskName)
+        }
+      } catch (_: Exception) {
+        // Best-effort guard: avoid crashing broadcast receiver on DB error
+      } finally {
+        pendingResult.finish()
+      }
+    }
+  }
+
+  private fun showReminderNotification(context: Context, taskId: Long, taskName: String) {
     val notificationManager =
       context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
 
@@ -51,6 +96,6 @@ class TaskAlarmReceiver : BroadcastReceiver() {
       .setContentIntent(pendingIntent)
       .build()
 
-    notificationManager.notify((1000 + taskId).toInt(), notification)
+    notificationManager.notify(AlarmScheduler.notificationIdForTask(taskId), notification)
   }
 }

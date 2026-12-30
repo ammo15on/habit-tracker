@@ -129,6 +129,7 @@ fun NeetQuestionsView(
   onImportQuestions: (List<McqQuestion>) -> Unit,
   onSaveQuestion: (McqQuestion) -> Unit,
   onDeleteQuestion: (McqQuestion) -> Unit,
+  onDeleteQuestions: (List<McqQuestion>) -> Unit = { list -> list.forEach(onDeleteQuestion) },
   onSavePausedSession: (PausedMcqSession?) -> Unit,
   onCompleteTest: (McqTestFinishResult) -> Unit,
   onDeleteAttempt: (Long) -> Unit
@@ -218,6 +219,7 @@ fun NeetQuestionsView(
       chapterQuestions = chQs,
       onSaveQuestion = onSaveQuestion,
       onDeleteQuestion = onDeleteQuestion,
+      onDeleteQuestions = onDeleteQuestions,
       onDismiss = { selectedChapterForEdit = null }
     )
   }

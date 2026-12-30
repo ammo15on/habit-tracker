@@ -480,6 +480,7 @@ fun DetailScreen(
             onImportMcqQuestions = { viewModel.importMcqQuestions(it) },
             onSaveMcqQuestion = { viewModel.saveMcqQuestion(it) },
             onDeleteMcqQuestion = { viewModel.deleteMcqQuestion(it) },
+            onDeleteMcqQuestions = { viewModel.deleteMcqQuestions(it) },
             onSavePausedMcqSession = { viewModel.savePausedMcqSession(it) },
             onCompleteMcqTest = { viewModel.completeMcqTest(it) },
             onDeleteMcqAttempt = { viewModel.deleteMcqAttempt(it) },

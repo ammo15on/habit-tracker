@@ -24,7 +24,9 @@ data class HabitTask(
   val isDeleted: Boolean = false,
   val deletedAt: Long = 0L,
   val isFromCalendar: Boolean = false,
-  val scheduledStartMinutes: Int? = null // 0..1439 minutes from midnight; null = unscheduled
+  val scheduledStartMinutes: Int? = null, // 0..1439 minutes from midnight; null = unscheduled
+  val isFromGoogleTasks: Boolean = false,
+  val googleTaskId: String? = null
 ) {
   fun isRepeatingOn(dayOfWeekIndex: Int): Boolean {
     return (repeatDaysMask and (1 shl dayOfWeekIndex)) != 0

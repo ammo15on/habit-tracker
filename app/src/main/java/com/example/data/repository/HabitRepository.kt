@@ -48,7 +48,9 @@ class HabitRepository(private val dao: HabitDao) {
     noteImageUri: String? = null,
     reminderTime: String? = null,
     isFromCalendar: Boolean = false,
-    scheduledStartMinutes: Int? = null
+    scheduledStartMinutes: Int? = null,
+    isFromGoogleTasks: Boolean = false,
+    googleTaskId: String? = null
   ): Long {
     val task = HabitTask(
       name = name,
@@ -61,7 +63,9 @@ class HabitRepository(private val dao: HabitDao) {
       noteImageUri = noteImageUri,
       reminderTime = reminderTime,
       isFromCalendar = isFromCalendar,
-      scheduledStartMinutes = scheduledStartMinutes
+      scheduledStartMinutes = scheduledStartMinutes,
+      isFromGoogleTasks = isFromGoogleTasks,
+      googleTaskId = googleTaskId
     )
     return dao.insertTask(task)
   }
@@ -73,6 +77,12 @@ class HabitRepository(private val dao: HabitDao) {
 
   suspend fun deleteAllCalendarImportedTasks(): Int =
     dao.deleteAllCalendarImportedTasks()
+
+  suspend fun getGoogleTasksImportedDirect(): List<HabitTask> =
+    dao.getGoogleTasksImportedDirect()
+
+  suspend fun deleteAllGoogleTasksImported(): Int =
+    dao.deleteAllGoogleTasksImported()
 
   suspend fun deleteTask(task: HabitTask) {
     dao.deleteTask(task)
@@ -468,6 +478,9 @@ class HabitRepository(private val dao: HabitDao) {
   suspend fun deleteMcqQuestion(question: McqQuestion) = dao.deleteMcqQuestion(question)
 
   suspend fun deleteMcqQuestionById(id: Long) = dao.deleteMcqQuestionById(id)
+
+  suspend fun deleteMcqQuestionsByIds(ids: List<Long>): Int =
+    if (ids.isEmpty()) 0 else dao.deleteMcqQuestionsByIds(ids)
 
   suspend fun getMcqQuestionsByChapterDirect(chapterName: String): List<McqQuestion> =
     dao.getMcqQuestionsByChapterDirect(chapterName)

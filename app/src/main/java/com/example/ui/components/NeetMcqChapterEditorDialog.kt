@@ -34,6 +34,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Delete
@@ -42,8 +44,10 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -273,6 +277,7 @@ fun NeetMcqChapterEditorDialog(
   chapterQuestions: List<McqQuestion>,
   onSaveQuestion: (McqQuestion) -> Unit,
   onDeleteQuestion: (McqQuestion) -> Unit,
+  onDeleteQuestions: (List<McqQuestion>) -> Unit = { list -> list.forEach(onDeleteQuestion) },
   onDismiss: () -> Unit
 ) {
   val context = LocalContext.current
@@ -283,6 +288,10 @@ fun NeetMcqChapterEditorDialog(
   var moveTargetQuestion by remember { mutableStateOf<McqQuestion?>(null) }
   var showMoveAllPicker by remember { mutableStateOf(false) }
   var statusMessage by remember { mutableStateOf<String?>(null) }
+
+  var isSelectionMode by remember { mutableStateOf(false) }
+  var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+  var showBulkDeleteConfirm by remember { mutableStateOf(false) }
 
   var pendingDiagramQuestion by remember { mutableStateOf<McqQuestion?>(null) }
   var cropSourcePath by remember { mutableStateOf<String?>(null) }
@@ -423,6 +432,38 @@ fun NeetMcqChapterEditorDialog(
     )
   }
 
+  if (showBulkDeleteConfirm) {
+    val toDelete = filtered.filter { it.id in selectedIds }
+    AlertDialog(
+      onDismissRequest = { showBulkDeleteConfirm = false },
+      containerColor = MaterialTheme.colorScheme.surface,
+      title = { Text("Delete ${toDelete.size} Question(s)?", fontWeight = FontWeight.Bold) },
+      text = {
+        Text("This permanently removes the selected questions from ${chapter.name}. Shared page images used by other questions are kept safely.")
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            if (toDelete.isNotEmpty()) {
+              onDeleteQuestions(toDelete)
+              statusMessage = "Deleted ${toDelete.size} question(s) from ${chapter.name}."
+            }
+            selectedIds = emptySet()
+            isSelectionMode = false
+            showBulkDeleteConfirm = false
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+          modifier = Modifier.testTag("chapter_confirm_bulk_delete_btn")
+        ) {
+          Text("Delete")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showBulkDeleteConfirm = false }) { Text("Cancel") }
+      }
+    )
+  }
+
   Dialog(
     onDismissRequest = onDismiss,
     properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -457,6 +498,21 @@ fun NeetMcqChapterEditorDialog(
           }
           if (filtered.isNotEmpty()) {
             IconButton(
+              onClick = {
+                isSelectionMode = !isSelectionMode
+                if (!isSelectionMode) selectedIds = emptySet()
+              },
+              modifier = Modifier.testTag("chapter_select_mode_btn")
+            ) {
+              Icon(
+                if (isSelectionMode) Icons.Default.CheckBox else Icons.Default.Checklist,
+                contentDescription = if (isSelectionMode) "Exit selection mode" else "Select questions to delete",
+                tint = MaterialTheme.colorScheme.primary
+              )
+            }
+          }
+          if (filtered.isNotEmpty() && !isSelectionMode) {
+            IconButton(
               onClick = { showMoveAllPicker = true },
               modifier = Modifier.testTag("chapter_move_all_btn")
             ) {
@@ -467,8 +523,10 @@ fun NeetMcqChapterEditorDialog(
               )
             }
           }
-          IconButton(onClick = { showAddManual = true }, modifier = Modifier.testTag("chapter_add_mcq_btn")) {
-            Icon(Icons.Default.Add, contentDescription = "Add manual question")
+          if (!isSelectionMode) {
+            IconButton(onClick = { showAddManual = true }, modifier = Modifier.testTag("chapter_add_mcq_btn")) {
+              Icon(Icons.Default.Add, contentDescription = "Add manual question")
+            }
           }
           IconButton(onClick = onDismiss, modifier = Modifier.testTag("chapter_editor_close_btn")) {
             Icon(Icons.Default.Close, contentDescription = "Close chapter manager")
@@ -526,7 +584,10 @@ fun NeetMcqChapterEditorDialog(
             }
             FilterChip(
               selected = filter == f,
-              onClick = { filter = f },
+              onClick = {
+                filter = f
+                selectedIds = emptySet()
+              },
               label = { Text("${f.label} ($count)", fontSize = 11.5.sp) },
               shape = RoundedCornerShape(8.dp),
               colors = FilterChipDefaults.filterChipColors(
@@ -539,6 +600,52 @@ fun NeetMcqChapterEditorDialog(
                 selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
               )
             )
+          }
+        }
+
+        if (isSelectionMode && filtered.isNotEmpty()) {
+          val allSelected = filtered.all { it.id in selectedIds }
+          val selectedCount = filtered.count { it.id in selectedIds }
+          Surface(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 14.dp, vertical = 4.dp),
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+          ) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              TextButton(
+                onClick = {
+                  selectedIds = if (allSelected) emptySet() else filtered.map { it.id }.toSet()
+                },
+                modifier = Modifier.testTag("chapter_select_all_btn")
+              ) {
+                Text(if (allSelected) "Clear All" else "Select All (${filtered.size})", fontWeight = FontWeight.Bold)
+              }
+              Text(
+                "$selectedCount selected",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+              Button(
+                onClick = { showBulkDeleteConfirm = true },
+                enabled = selectedCount > 0,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                modifier = Modifier
+                  .heightIn(min = 40.dp)
+                  .testTag("chapter_bulk_delete_btn")
+              ) {
+                Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                Text(" Delete ($selectedCount)", fontSize = 12.sp)
+              }
+            }
           }
         }
 
@@ -576,11 +683,27 @@ fun NeetMcqChapterEditorDialog(
                 McqStatus.SKIPPED -> Color(0xFFF59E0B)
                 McqStatus.NEW -> MaterialTheme.colorScheme.onSurfaceVariant
               }
+              val isChecked = q.id in selectedIds
+              val displayPath = q.displayVisualPath()
+              val canToggleWholePage = q.hasWholePageOption()
               Card(
                 shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+                colors = CardDefaults.cardColors(
+                  containerColor = if (isSelectionMode && isChecked) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
+                  } else Color.Transparent
+                ),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                border = BorderStroke(
+                  1.dp,
+                  if (isSelectionMode && isChecked) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                  else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                ),
+                modifier = if (isSelectionMode) {
+                  Modifier.clickable {
+                    selectedIds = if (isChecked) selectedIds - q.id else selectedIds + q.id
+                  }
+                } else Modifier
               ) {
                 Column(
                   modifier = Modifier
@@ -598,6 +721,15 @@ fun NeetMcqChapterEditorDialog(
                       horizontalArrangement = Arrangement.spacedBy(6.dp),
                       modifier = Modifier.weight(1f)
                     ) {
+                      if (isSelectionMode) {
+                        Checkbox(
+                          checked = isChecked,
+                          onCheckedChange = { checked ->
+                            selectedIds = if (checked) selectedIds + q.id else selectedIds - q.id
+                          },
+                          modifier = Modifier.testTag("chapter_select_q_${q.id}")
+                        )
+                      }
                       Text(
                         "Q${idx + 1}",
                         fontWeight = FontWeight.Bold,
@@ -616,51 +748,88 @@ fun NeetMcqChapterEditorDialog(
                         )
                       }
                     }
-                    Row {
-                      IconButton(
-                        onClick = { moveTargetQuestion = q },
-                        modifier = Modifier.testTag("chapter_move_q_btn_${q.id}")
-                      ) {
-                        Icon(
-                          Icons.Default.DriveFileMove,
-                          contentDescription = "Move question to another chapter",
-                          tint = MaterialTheme.colorScheme.primary
-                        )
-                      }
-                      IconButton(onClick = { onSaveQuestion(q.copy(isBookmarked = !q.isBookmarked)) }) {
-                        Icon(
-                          if (q.isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                          contentDescription = "Toggle bookmark",
-                          tint = if (q.isBookmarked) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                      }
-                      IconButton(onClick = { editingQuestion = q }) {
-                        Icon(Icons.Default.Edit, contentDescription = "Edit question")
-                      }
-                      IconButton(
-                        onClick = {
-                          McqDiagramStorage.deleteFileQuietly(q.diagramPath)
-                          onDeleteQuestion(q)
+                    if (!isSelectionMode) {
+                      Row {
+                        IconButton(
+                          onClick = { moveTargetQuestion = q },
+                          modifier = Modifier.testTag("chapter_move_q_btn_${q.id}")
+                        ) {
+                          Icon(
+                            Icons.Default.DriveFileMove,
+                            contentDescription = "Move question to another chapter",
+                            tint = MaterialTheme.colorScheme.primary
+                          )
                         }
-                      ) {
-                        Icon(Icons.Default.Delete, contentDescription = "Delete question", tint = RatingWorstBlack)
+                        IconButton(onClick = { onSaveQuestion(q.copy(isBookmarked = !q.isBookmarked)) }) {
+                          Icon(
+                            if (q.isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                            contentDescription = "Toggle bookmark",
+                            tint = if (q.isBookmarked) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurfaceVariant
+                          )
+                        }
+                        IconButton(onClick = { editingQuestion = q }) {
+                          Icon(Icons.Default.Edit, contentDescription = "Edit question")
+                        }
+                        IconButton(onClick = { onDeleteQuestion(q) }) {
+                          Icon(Icons.Default.Delete, contentDescription = "Delete question", tint = RatingWorstBlack)
+                        }
                       }
                     }
                   }
 
                   Text(q.questionText, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
 
-                  if (!q.diagramPath.isNullOrBlank()) {
+                  if (canToggleWholePage) {
+                    Row(
+                      horizontalArrangement = Arrangement.spacedBy(8.dp),
+                      verticalAlignment = Alignment.CenterVertically
+                    ) {
+                      FilterChip(
+                        selected = !q.showWholePage,
+                        onClick = { if (q.showWholePage) onSaveQuestion(q.copy(showWholePage = false)) },
+                        label = { Text("Cropped", fontSize = 11.5.sp) },
+                        shape = RoundedCornerShape(8.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                          containerColor = Color.Transparent,
+                          selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
+                          selectedLabelColor = MaterialTheme.colorScheme.primary
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                          borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                          selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                        ),
+                        modifier = Modifier.testTag("chapter_view_cropped_${q.id}")
+                      )
+                      FilterChip(
+                        selected = q.showWholePage,
+                        onClick = { if (!q.showWholePage) onSaveQuestion(q.copy(showWholePage = true)) },
+                        label = { Text("Full Page", fontSize = 11.5.sp) },
+                        shape = RoundedCornerShape(8.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                          containerColor = Color.Transparent,
+                          selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
+                          selectedLabelColor = MaterialTheme.colorScheme.primary
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                          borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                          selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                        ),
+                        modifier = Modifier.testTag("chapter_view_fullpage_${q.id}")
+                      )
+                    }
+                  }
+
+                  if (!displayPath.isNullOrBlank()) {
                     AsyncImage(
-                      model = File(q.diagramPath),
-                      contentDescription = "Question diagram or table",
+                      model = File(displayPath),
+                      contentDescription = if (q.showWholePage && canToggleWholePage) "Full page question image" else "Question diagram or table",
                       contentScale = ContentScale.Fit,
                       modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 70.dp, max = 210.dp)
+                        .heightIn(min = 70.dp, max = if (q.showWholePage && canToggleWholePage) 340.dp else 210.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color.White)
-                        .clickable { diagramZoomPath = q.diagramPath }
+                        .clickable { diagramZoomPath = displayPath }
                     )
                   }
 

@@ -40,7 +40,9 @@ data class McqQuestion(
   val lastAttemptTimestampMs: Long = 0L,
   val createdAt: Long = System.currentTimeMillis(),
   val sourceType: String = SOURCE_USER_UPLOAD, // SOURCE_USER_UPLOAD or SOURCE_PYQ_BANK
-  val pyqTag: String = "" // e.g., "NEET 2010–2024 Pattern"
+  val pyqTag: String = "", // e.g., "NEET 2010–2024 Pattern"
+  val sourcePagePath: String? = null, // Persistent full page image path for table/image/match/AR questions
+  val showWholePage: Boolean = false // When true and sourcePagePath exists, show full page instead of crop
 ) {
   fun statusEnum(): McqStatus = try {
     McqStatus.valueOf(status)
@@ -74,6 +76,15 @@ data class McqQuestion(
 
   fun isUnmapped(): Boolean = correctOption.isNullOrBlank() ||
     correctOption.uppercase() !in VALID_OPTIONS
+
+  fun hasWholePageOption(): Boolean = !sourcePagePath.isNullOrBlank()
+
+  fun displayVisualPath(): String? = when {
+    showWholePage && !sourcePagePath.isNullOrBlank() -> sourcePagePath
+    !diagramPath.isNullOrBlank() -> diagramPath
+    showWholePage -> sourcePagePath
+    else -> null
+  }
 
   fun daysUntilNextSpacedRetry(nowMs: Long = System.currentTimeMillis()): Int {
     if (!isWrong() || wrongStreakCorrectCount < 1 || lastWrongCorrectTimestampMs <= 0L) return 0

@@ -14,8 +14,8 @@ android {
     applicationId = "com.aistudio.habittracker.uqxvp"
     minSdk = 24
     targetSdk = 34
-    versionCode = 26
-    versionName = "8.2"
+    versionCode = 27
+    versionName = "8.3"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -114,6 +114,7 @@ dependencies {
   implementation(libs.retrofit)
   implementation(libs.retrofit.converter.gson)
   implementation(libs.mlkit.text.recognition)
+  implementation(libs.play.services.auth)
 
   debugImplementation(libs.androidx.ui.tooling)
 

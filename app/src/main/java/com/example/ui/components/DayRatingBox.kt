@@ -42,7 +42,8 @@ fun DayRatingSection(
   dayAbbreviation: String,
   fullDateLabel: String,
   onRatingSelected: (RatingType) -> Unit,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  isAutoRating: Boolean = false
 ) {
   Row(
     modifier = modifier
@@ -72,13 +73,33 @@ fun DayRatingSection(
       }
       Spacer(modifier = Modifier.width(8.dp))
       Text(
-        text = "Rate this day:",
+        text = if (isAutoRating) "Auto rated:" else "Rate this day:",
         style = MaterialTheme.typography.labelMedium.copy(
           fontWeight = FontWeight.SemiBold,
           fontSize = 13.sp
         ),
         color = MaterialTheme.colorScheme.onSurfaceVariant
       )
+      if (isAutoRating) {
+        Spacer(modifier = Modifier.width(6.dp))
+        Box(
+          modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(
+              (if (selectedRating == RatingType.BEST) RatingBestGreen else RatingAverageGrey)
+                .copy(alpha = 0.18f)
+            )
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+          contentAlignment = Alignment.Center
+        ) {
+          Text(
+            text = "AUTO",
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (selectedRating == RatingType.BEST) RatingBestGreen else MaterialTheme.colorScheme.onSurfaceVariant
+          )
+        }
+      }
     }
 
     // Right: 3 Compact Emoji rating buttons without background box

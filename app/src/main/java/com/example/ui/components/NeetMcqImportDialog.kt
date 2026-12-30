@@ -781,6 +781,11 @@ fun NeetMcqImportDialog(
                   drafts = drafts.map { if (it.tempId == draft.tempId) it.copy(diagramPath = null, visualKind = "NONE") else it }
                 },
                 onZoomDiagram = { path -> zoomPath = path },
+                onToggleWholePage = {
+                  drafts = drafts.map {
+                    if (it.tempId == draft.tempId) it.copy(showWholePage = !it.showWholePage) else it
+                  }
+                },
                 onDelete = {
                   McqDiagramStorage.deleteFileQuietly(draft.diagramPath)
                   drafts = drafts.filterNot { it.tempId == draft.tempId }
@@ -809,7 +814,9 @@ fun NeetMcqImportDialog(
                     optionC = d.optionC.trim(),
                     optionD = d.optionD.trim(),
                     correctOption = d.correctOption?.uppercase(),
-                    diagramPath = d.diagramPath
+                    diagramPath = d.diagramPath,
+                    sourcePagePath = d.sourcePagePath,
+                    showWholePage = d.showWholePage
                   )
                 }
                 onImportConfirmed(questions)
@@ -873,18 +880,23 @@ private fun ExtractedDraftCard(
   onReplaceDiagram: () -> Unit,
   onRemoveDiagram: () -> Unit,
   onZoomDiagram: (String) -> Unit,
+  onToggleWholePage: () -> Unit,
   onDelete: () -> Unit
 ) {
   val visualLabel = when (draft.visualKind.uppercase()) {
     "DIAGRAM" -> "Diagram"
     "TABLE" -> "Table"
+    "AR" -> "A/R"
     else -> "Text Q"
   }
   val visualColor = when (draft.visualKind.uppercase()) {
     "DIAGRAM" -> MaterialTheme.colorScheme.primary
     "TABLE" -> Color(0xFF38BDF8)
+    "AR" -> Color(0xFFA78BFA)
     else -> MaterialTheme.colorScheme.onSurfaceVariant
   }
+  val canToggleWholePage = draft.hasWholePageOption && !draft.sourcePagePath.isNullOrBlank()
+  val activeImagePath = if (draft.showWholePage && canToggleWholePage) draft.sourcePagePath else draft.diagramPath
 
   Card(
     shape = RoundedCornerShape(14.dp),
@@ -949,17 +961,57 @@ private fun ExtractedDraftCard(
 
       Text(draft.questionText, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
 
-      if (!draft.diagramPath.isNullOrBlank()) {
+      if (canToggleWholePage) {
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          FilterChip(
+            selected = !draft.showWholePage,
+            onClick = { if (draft.showWholePage) onToggleWholePage() },
+            label = { Text("Cropped", fontSize = 11.5.sp) },
+            shape = RoundedCornerShape(8.dp),
+            colors = FilterChipDefaults.filterChipColors(
+              containerColor = Color.Transparent,
+              selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
+              selectedLabelColor = MaterialTheme.colorScheme.primary
+            ),
+            border = FilterChipDefaults.filterChipBorder(
+              borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+              selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+            ),
+            modifier = Modifier.testTag("draft_view_cropped_${draft.questionNumber}")
+          )
+          FilterChip(
+            selected = draft.showWholePage,
+            onClick = { if (!draft.showWholePage) onToggleWholePage() },
+            label = { Text("Full Page", fontSize = 11.5.sp) },
+            shape = RoundedCornerShape(8.dp),
+            colors = FilterChipDefaults.filterChipColors(
+              containerColor = Color.Transparent,
+              selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
+              selectedLabelColor = MaterialTheme.colorScheme.primary
+            ),
+            border = FilterChipDefaults.filterChipBorder(
+              borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+              selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+            ),
+            modifier = Modifier.testTag("draft_view_fullpage_${draft.questionNumber}")
+          )
+        }
+      }
+
+      if (!activeImagePath.isNullOrBlank()) {
         AsyncImage(
-          model = File(draft.diagramPath),
-          contentDescription = "Extracted $visualLabel for question ${draft.questionNumber}",
+          model = File(activeImagePath),
+          contentDescription = if (draft.showWholePage) "Full page for question ${draft.questionNumber}" else "Extracted $visualLabel for question ${draft.questionNumber}",
           contentScale = ContentScale.Fit,
           modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 64.dp, max = 185.dp)
+            .heightIn(min = 64.dp, max = if (draft.showWholePage) 320.dp else 185.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(Color.White)
-            .clickable { onZoomDiagram(draft.diagramPath) }
+            .clickable { onZoomDiagram(activeImagePath) }
         )
       }
 

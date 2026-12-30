@@ -120,6 +120,7 @@ fun NeetMcqTestScreen(
   onPauseAndExit: (PausedMcqSession) -> Unit,
   onFinishTest: (McqTestFinishResult) -> Unit,
   onToggleQuestionBookmark: (McqQuestion) -> Unit,
+  onToggleQuestionWholePage: (McqQuestion) -> Unit = onToggleQuestionBookmark,
   onMapQuestionAnswer: (McqQuestion, String?) -> Unit,
   onCloseAfterResult: () -> Unit
 ) {
@@ -146,6 +147,11 @@ fun NeetMcqTestScreen(
     mutableStateMapOf<Long, Boolean>().apply {
       initialSession?.visitedIds?.forEach { put(it, true) }
       questions.getOrNull(currentIndex)?.let { put(it.id, true) }
+    }
+  }
+  val showWholePageMap = remember(questions) {
+    mutableStateMapOf<Long, Boolean>().apply {
+      questions.forEach { q -> put(q.id, q.showWholePage) }
     }
   }
 
@@ -563,24 +569,83 @@ fun NeetMcqTestScreen(
                   color = MaterialTheme.colorScheme.onSurface
                 )
 
-                // Extracted diagram or table if present (aspect-preserving, no distortion)
-                if (!currentQ.diagramPath.isNullOrBlank() && File(currentQ.diagramPath).exists()) {
+                // Whole-page toggle for Table / Diagram / Match / Assertion-Reason questions
+                val canToggleFullPage = currentQ.hasWholePageOption()
+                val isWholePage = canToggleFullPage && showWholePageMap[currentQ.id] == true
+                if (canToggleFullPage) {
+                  Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                  ) {
+                    FilterChip(
+                      selected = !isWholePage,
+                      onClick = {
+                        if (isWholePage) {
+                          showWholePageMap[currentQ.id] = false
+                          onToggleQuestionWholePage(currentQ.copy(showWholePage = false))
+                        }
+                      },
+                      label = { Text("Cropped", fontSize = 11.5.sp) },
+                      shape = RoundedCornerShape(8.dp),
+                      colors = FilterChipDefaults.filterChipColors(
+                        containerColor = Color.Transparent,
+                        selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
+                        selectedLabelColor = MaterialTheme.colorScheme.primary
+                      ),
+                      border = FilterChipDefaults.filterChipBorder(
+                        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                      ),
+                      modifier = Modifier.testTag("test_view_cropped_chip")
+                    )
+                    FilterChip(
+                      selected = isWholePage,
+                      onClick = {
+                        if (!isWholePage) {
+                          showWholePageMap[currentQ.id] = true
+                          onToggleQuestionWholePage(currentQ.copy(showWholePage = true))
+                        }
+                      },
+                      label = { Text("Full Page", fontSize = 11.5.sp) },
+                      shape = RoundedCornerShape(8.dp),
+                      colors = FilterChipDefaults.filterChipColors(
+                        containerColor = Color.Transparent,
+                        selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
+                        selectedLabelColor = MaterialTheme.colorScheme.primary
+                      ),
+                      border = FilterChipDefaults.filterChipBorder(
+                        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                      ),
+                      modifier = Modifier.testTag("test_view_fullpage_chip")
+                    )
+                  }
+                }
+
+                // Extracted diagram/table or full page image (aspect-preserving, no distortion)
+                val displayVisualPath = if (isWholePage && !currentQ.sourcePagePath.isNullOrBlank()) {
+                  currentQ.sourcePagePath
+                } else {
+                  currentQ.diagramPath
+                }
+                val visualMaxH = if (isWholePage) 420.dp else 300.dp
+                if (!displayVisualPath.isNullOrBlank() && File(displayVisualPath).exists()) {
                   Box(
                     modifier = Modifier
                       .fillMaxWidth()
-                      .heightIn(min = 80.dp, max = 300.dp)
+                      .heightIn(min = 80.dp, max = visualMaxH)
                       .clip(RoundedCornerShape(10.dp))
                       .background(Color.White)
                       .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                      .clickable { zoomDiagramPath = currentQ.diagramPath }
+                      .clickable { zoomDiagramPath = displayVisualPath }
                   ) {
                     AsyncImage(
-                      model = File(currentQ.diagramPath),
-                      contentDescription = "Question ${currentIndex + 1} diagram or table",
+                      model = File(displayVisualPath),
+                      contentDescription = if (isWholePage) "Question ${currentIndex + 1} full page" else "Question ${currentIndex + 1} diagram or table",
                       contentScale = ContentScale.Fit,
                       modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 80.dp, max = 300.dp)
+                        .heightIn(min = 80.dp, max = visualMaxH)
                         .padding(6.dp)
                     )
                     Surface(
@@ -595,7 +660,7 @@ fun NeetMcqTestScreen(
                         verticalAlignment = Alignment.CenterVertically
                       ) {
                         Icon(Icons.Default.ZoomIn, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-                        Text(" Tap to zoom", fontSize = 10.sp, color = Color.White)
+                        Text(if (isWholePage) " Full Page • Zoom" else " Tap to zoom", fontSize = 10.sp, color = Color.White)
                       }
                     }
                   }

@@ -155,10 +155,35 @@ object McqDiagramStorage {
     if (path.isNullOrBlank()) return
     try {
       val f = File(path)
-      if (f.exists() && f.absolutePath.contains(DIAGRAMS_DIR)) {
+      if (f.exists() && (f.absolutePath.contains(DIAGRAMS_DIR) || f.absolutePath.contains(SOURCES_DIR))) {
         f.delete()
       }
     } catch (_: Exception) {}
+  }
+
+  /**
+   * Pure helper returning candidate file paths that are no longer referenced by any remaining question.
+   */
+  fun findUnreferencedPaths(
+    candidatePaths: Collection<String?>,
+    remainingReferencedPaths: Set<String>
+  ): List<String> {
+    return candidatePaths
+      .asSequence()
+      .filterNotNull()
+      .filter { it.isNotBlank() }
+      .distinct()
+      .filterNot { it in remainingReferencedPaths }
+      .toList()
+  }
+
+  fun deletePathsIfUnreferenced(
+    candidatePaths: Collection<String?>,
+    remainingReferencedPaths: Set<String>
+  ) {
+    findUnreferencedPaths(candidatePaths, remainingReferencedPaths).forEach { path ->
+      deleteFileQuietly(path)
+    }
   }
 
   fun clearTempSources(context: Context) {

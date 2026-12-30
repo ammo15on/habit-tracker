@@ -104,6 +104,8 @@ object BackupArchiveManager {
         put("deletedAt", t.deletedAt)
         put("isFromCalendar", t.isFromCalendar)
         if (t.scheduledStartMinutes != null) put("scheduledStartMinutes", t.scheduledStartMinutes)
+        put("isFromGoogleTasks", t.isFromGoogleTasks)
+        if (!t.googleTaskId.isNullOrBlank()) put("googleTaskId", t.googleTaskId)
       })
     }
     root.put("tasks", tasksArray)
@@ -231,6 +233,8 @@ object BackupArchiveManager {
         put("createdAt", q.createdAt)
         put("sourceType", q.sourceType)
         put("pyqTag", q.pyqTag)
+        if (!q.sourcePagePath.isNullOrBlank()) put("sourcePagePath", q.sourcePagePath)
+        put("showWholePage", q.showWholePage)
       })
     }
     root.put("mcqQuestions", mcqQuestionsArray)
@@ -342,7 +346,9 @@ object BackupArchiveManager {
             isFromCalendar = o.optBoolean("isFromCalendar", false),
             scheduledStartMinutes = if (o.has("scheduledStartMinutes") && !o.isNull("scheduledStartMinutes")) {
               o.optInt("scheduledStartMinutes").coerceIn(0, 1439)
-            } else null
+            } else null,
+            isFromGoogleTasks = o.optBoolean("isFromGoogleTasks", false),
+            googleTaskId = if (o.has("googleTaskId") && !o.isNull("googleTaskId")) o.optString("googleTaskId").takeIf { it.isNotBlank() } else null
           )
         )
       }
@@ -511,7 +517,9 @@ object BackupArchiveManager {
             lastAttemptTimestampMs = o.optLong("lastAttemptTimestampMs", 0L),
             createdAt = o.optLong("createdAt", System.currentTimeMillis()),
             sourceType = o.optString("sourceType", McqQuestion.SOURCE_USER_UPLOAD),
-            pyqTag = o.optString("pyqTag", "")
+            pyqTag = o.optString("pyqTag", ""),
+            sourcePagePath = if (o.has("sourcePagePath") && !o.isNull("sourcePagePath")) o.optString("sourcePagePath").takeIf { it.isNotBlank() } else null,
+            showWholePage = o.optBoolean("showWholePage", false)
           )
         )
       }

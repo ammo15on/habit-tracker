@@ -40,7 +40,9 @@ data class ExtractedMcqDraft(
   val suggestedCropTop: Float = 0.08f,
   val suggestedCropRight: Float = 0.96f,
   val suggestedCropBottom: Float = 0.45f,
-  val chapterMatchSource: String = "AUTO" // "MANUAL", "DOC_HEADER", "AUTO", "FALLBACK"
+  val chapterMatchSource: String = "AUTO", // "MANUAL", "DOC_HEADER", "AUTO", "FALLBACK"
+  val hasWholePageOption: Boolean = false,
+  val showWholePage: Boolean = false
 )
 
 data class McqImportResult(
@@ -139,6 +141,26 @@ object OfflineMcqParser {
     """\b(?:match\s+(?:list|the\s+column|the\s+following|column)|list[\s\-]*i\b|column[\s\-]*i\b)\b""",
     RegexOption.IGNORE_CASE
   )
+  private val ASSERTION_REASON_REGEX = Regex(
+    """\b(?:assertion|reason\s*\(?\s*r\s*\)?|statement[\s\-]*i\b|statement[\s\-]*ii\b|statement[\s\-]*1\b|statement[\s\-]*2\b|given\s+below\s+are\s+two\s+statements|correct\s+explanation\s+of\s+a)\b""",
+    RegexOption.IGNORE_CASE
+  )
+
+  /**
+   * Pure helper: returns true when a question contains a diagram/image, table,
+   * Match-the-Column block, or Assertion-Reason / Statement-I/II structure.
+   */
+  fun shouldFlagWholePage(
+    questionText: String,
+    hasVisualCrop: Boolean,
+    isTableLike: Boolean = false
+  ): Boolean {
+    return hasVisualCrop ||
+      isTableLike ||
+      DIAGRAM_KEYWORD_REGEX.containsMatchIn(questionText) ||
+      TABLE_KEYWORD_REGEX.containsMatchIn(questionText) ||
+      ASSERTION_REASON_REGEX.containsMatchIn(questionText)
+  }
   private val CHOOSE_CORRECT_REGEX = Regex(
     """choose\s+the\s+(?:correct|most\s+appropriate)\s+answer|which\s+(?:one\s+)?of\s+the\s+following\s+options\s+is\s+correct""",
     RegexOption.IGNORE_CASE
@@ -846,6 +868,18 @@ object OfflineMcqParser {
       val normT = (qBandTop / w.pageHeight.toFloat()).coerceIn(0f, 0.9f)
       val normB = (qBandBottom / w.pageHeight.toFloat()).coerceIn(normT + 0.06f, 1f)
 
+      val isArOrStatement = ASSERTION_REASON_REGEX.containsMatchIn(cleanStem)
+      val allowWholePage = shouldFlagWholePage(
+        questionText = cleanStem,
+        hasVisualCrop = croppedPath != null,
+        isTableLike = w.isTableLike
+      )
+      if (visualKind == "NONE" && isArOrStatement) {
+        visualKind = "AR"
+      } else if (visualKind == "NONE" && (w.isTableLike || TABLE_KEYWORD_REGEX.containsMatchIn(cleanStem))) {
+        visualKind = "TABLE"
+      }
+
       val qNum = if (w.number > 0) w.number else idx + 1
       ExtractedMcqDraft(
         questionNumber = qNum,
@@ -861,14 +895,16 @@ object OfflineMcqParser {
         optionD = w.options["D"].orEmpty().ifBlank { "Option D" },
         correctOption = mappedKey,
         diagramPath = croppedPath,
-        sourcePagePath = w.pagePath,
-        hasDiagramHint = croppedPath != null || w.isTableLike || DIAGRAM_KEYWORD_REGEX.containsMatchIn(cleanStem),
+        sourcePagePath = if (allowWholePage) w.pagePath else null,
+        hasDiagramHint = allowWholePage,
         visualKind = visualKind,
         suggestedCropLeft = normL,
         suggestedCropTop = normT,
         suggestedCropRight = normR,
         suggestedCropBottom = normB,
-        chapterMatchSource = matchSource
+        chapterMatchSource = matchSource,
+        hasWholePageOption = allowWholePage,
+        showWholePage = false
       )
     }
 

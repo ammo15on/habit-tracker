@@ -125,7 +125,7 @@ fun TrackerScreen(
   val selectedDate by viewModel.selectedDate.collectAsStateWithLifecycle()
   val tasks by viewModel.tasksForSelectedDate.collectAsStateWithLifecycle()
   val presets by viewModel.presets.collectAsStateWithLifecycle()
-  val currentRating by viewModel.currentDayRating.collectAsStateWithLifecycle()
+  val effectiveRating by viewModel.currentEffectiveDayRating.collectAsStateWithLifecycle()
   val totalTimeSeconds by viewModel.totalTimeTodaySeconds.collectAsStateWithLifecycle()
   val planEvents by viewModel.allPlanEvents.collectAsStateWithLifecycle()
   val goal by viewModel.goal.collectAsStateWithLifecycle()
@@ -707,7 +707,8 @@ fun TrackerScreen(
         .padding(bottom = 72.dp)
     ) {
       DayRatingSection(
-        selectedRating = currentRating,
+        selectedRating = effectiveRating.rating,
+        isAutoRating = effectiveRating.isAuto,
         dayAbbreviation = dayAbbr,
         fullDateLabel = fullDate,
         onRatingSelected = { rating ->
